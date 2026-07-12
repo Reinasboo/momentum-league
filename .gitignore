@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.env*.local
+txline-devnet-wallet.json
+txline-activation-wallet.json
