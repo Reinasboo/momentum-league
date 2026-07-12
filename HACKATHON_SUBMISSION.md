@@ -1,47 +1,101 @@
 # Momentum League Submission Notes
 
-## Core idea
+## Technical documentation
 
-Momentum League is a MatchRoom OS for World Cup fans. It turns live match state into a full social loop: sign in with Solana, follow the match, make a prediction, watch the room leaderboard move, and read an AI pundit recap that reacts to the moment.
+Momentum League is a MatchRoom OS for World Cup fans. It turns live TxLINE match data into a social fan product: users sign in with a Solana wallet, enter a live matchroom, follow score/odds/event context, make quick predictions, play a non-wagering penalty mini-game, compete on a room leaderboard, and review AI-style pundit recaps.
 
-## What the app currently includes
+The core idea is that fans already watch football with a phone in their hand, but most live data products still feel like static scoreboards. Momentum League makes the feed playable. TxLINE powers the live match state, while Solana wallet sign-in gives each fan a persistent identity for rooms, points, and replayable matchday history.
 
-- A premium app shell with Live, Games, Rooms, Standings, and Setup views instead of a one-page marketing site.
-- A live match panel that shows TxLINE-driven score, minute, momentum, odds, and last event data.
-- A prediction challenge with wallet-gated scoring.
-- A logged-in penalty mini-game for light fan engagement between live match events.
-- A room studio for creating a watch party and persisting the room in the backend.
-- A leaderboard plus live activity feed so the demo feels active even between score updates.
-- An AI pundit module with selectable voices and a refresh action so the recap layer feels more alive.
-- A builder/admin panel that previews the TxLINE devnet activation path before the local activation script is run.
+## Live access
 
-## User flow in the app
+- Production frontend: https://fan-product-dun.vercel.app
+- Production backend: https://momentum-league-api-production.up.railway.app
+- Backend health: https://momentum-league-api-production.up.railway.app/api/health
+- Live TxLINE payload: https://momentum-league-api-production.up.railway.app/api/live
 
-1. Open the app and review the product map.
-2. Sign in with a Solana wallet when available.
-3. Load the live match panel from the backend.
-4. Make a prediction in the challenge panel.
-5. Play the penalty mini-game after wallet sign-in to add points during match downtime.
-6. Create or review a room in the room studio.
-7. Read the leaderboard, live activity feed, and AI pundit recap.
-8. Use the builder/admin panel to preview devnet activation details when preparing a TxLINE token activation.
+The frontend is deployed on Vercel and the backend is deployed on Railway. The deployed frontend is built with `VITE_API_BASE_URL=https://momentum-league-api-production.up.railway.app`.
 
-## Backend routes in use
+## Business and technical highlights
 
-- `GET /api/health` for a basic backend check.
-- `GET /api/match` for the live match payload shown in the UI.
-- `GET /api/rooms` and `POST /api/rooms` for room state.
-- `POST /api/admin/txline/devnet/plan` for the builder/admin preview of the devnet activation path.
+- Live matchroom UX: the app is split into Live, Games, Rooms, Standings, and Setup views, so it feels like a product rather than a one-page landing page.
+- TxLINE-powered intelligence: the backend reads fixture, score, and odds snapshots, then normalizes them into a single live payload with momentum, event cards, timeline entries, Hi-Lo prompts, and replay frames.
+- Solana-gated participation: users can browse the product, but room play is designed around wallet sign-in and message signing.
+- Fan retention loops: predictions, Hi-Lo pressure reads, a dedicated animated penalty page, leaderboard rank, profile stats, and room activity give fans reasons to stay during quiet match periods.
+- Demo resilience: replay mode stores captured TxLINE frames from the current session so judges can still inspect the product flow even if there is limited live activity during review.
+- Commercial path: premium private rooms, creator-hosted matchrooms, sponsor-backed live moments, and season-long competitions can all sit on top of the same room/leaderboard model.
+- Safety posture: the product is framed as fan engagement and skill-based prediction play, not betting, wagering, custody, or financial speculation.
 
-## TxLINE flow used by the project
+## User flow
 
-- `POST /auth/guest/start` to obtain a guest JWT.
-- `GET /api/fixtures/snapshot`
-- `GET /api/scores/snapshot/:fixtureId?asOf=...`
-- `GET /api/odds/snapshot/:fixtureId`
-- `POST /api/token/activate` in the devnet activation script.
+1. Open the deployed app and land on the Live matchroom.
+2. The backend loads a World Cup-scoped TxLINE fixture and exposes score, odds, events, timeline, momentum, and replay data.
+3. Sign in with a Solana wallet to unlock room participation.
+4. Create or join a watch room.
+5. Make live predictions and Hi-Lo pressure reads based on TxLINE updates.
+6. Open the Penalty page and play the animated keeper/ball mini-game during downtime.
+7. Watch the leaderboard, profile stats, activity feed, and AI-style pundit recap update around the room.
+8. Use Setup to verify TxLINE readiness, replay frames, monetization strategy, and devnet activation details.
 
-The app backend normalizes the live match snapshots into one match card, and the devnet script handles the full activation sequence when a builder/admin wants to produce a usable token locally.
+## App backend routes
+
+- `GET /api/health` checks backend health, TxLINE base URL, credential readiness, demo-mode state, and configured World Cup league IDs.
+- `GET /api/live` returns the normalized live matchroom payload used by the frontend.
+- `GET /api/live/events` returns event cards derived from the latest live fixture, score, momentum, and odds data.
+- `GET /api/live/timeline` returns timeline entries derived from the current live frame.
+- `GET /api/live/replay` returns captured TxLINE replay frames from this backend session.
+- `GET /api/match` returns the lower-level live match payload.
+- `GET /api/rooms` lists persisted rooms.
+- `POST /api/rooms` creates a watch room.
+- `GET /api/rooms/:roomId` returns one room.
+- `GET /api/rooms/:roomId/invite` returns a shareable room invite URL.
+- `POST /api/rooms/:roomId/predictions` settles a room prediction against the latest normalized TxLINE event type.
+- `POST /api/rooms/:roomId/hi-lo` settles a Hi-Lo pressure read against the latest live momentum frame.
+- `GET /api/leaderboard?roomId=...` returns a room leaderboard.
+- `POST /api/admin/txline/devnet/plan` previews the TxLINE devnet activation accounts for a builder/admin wallet.
+
+## TxLINE endpoints used
+
+- `POST /auth/guest/start` obtains a guest JWT for TxLINE access.
+- `GET /api/fixtures/snapshot` loads available fixtures from TxLINE.
+- `GET /api/scores/snapshot/:fixtureId?asOf=...` loads the latest score snapshot for the selected fixture.
+- `GET /api/odds/snapshot/:fixtureId` loads the latest odds snapshot for the selected fixture.
+- `POST /api/token/activate` is used by the devnet activation script after the Solana activation transaction is completed.
+
+The backend currently prefers configured World Cup league IDs through `TXLINE_WORLD_CUP_LEAGUE_IDS`, defaulting to `72` for the devnet feed observed during testing. It picks active matches first, then the next upcoming fixture, and only falls back to a past fixture if no future fixture exists. This avoids accidentally presenting unrelated or already-played devnet fixtures as the hackathon World Cup feed.
+
+## Deployment and verification
+
+- Railway backend service: `momentum-league-api`
+- Railway public URL: https://momentum-league-api-production.up.railway.app
+- Railway health check: `/api/health`
+- Railway runtime: Node 22 via `NIXPACKS_NODE_VERSION=22`
+- Vercel project: `fan-product`
+- Vercel production alias: https://fan-product-dun.vercel.app
+- Solana network: devnet
+- TxLINE activation wallet: `HvCarSScyaWEBWmevCKTgc55L54GNotqhnZRt7us63TL`
+- Activation wallet balance verified: `4.99586664 SOL`
+- Production `/api/health` verified with guest JWT present, API token present, and demo mode off.
+- Production `/api/live` verified with France vs Spain, fixture `18237038`, league `72`, `timingStatus: upcoming`, source `txline`.
+
+## TxLINE API feedback
+
+Overall, TxLINE was strong as a product-building primitive because the core sports objects are exposed through simple snapshot endpoints. Once credentials were activated, the app could fetch fixtures, scores, and odds from the backend and turn them into a consumer experience without needing to build a sportsbook-style data pipeline first. The clean separation between fixtures, score snapshots, and odds snapshots made it straightforward to compose higher-level product features like event cards, momentum reads, Hi-Lo prompts, and replay frames.
+
+What we liked most:
+
+- The snapshot model is easy to integrate into a hackathon product.
+- The API shape supports real consumer use cases beyond a basic scoreboard.
+- Devnet activation made it possible to test the full access flow without mainnet spend.
+- Odds and scores can be combined into a richer fan-facing interpretation layer.
+
+Where we hit friction:
+
+- Fixture discovery needed more metadata in practice. On devnet, unrelated fixtures appeared alongside World Cup-like fixtures, so we had to add explicit league filtering and expose the selected league in the UI.
+- Timestamp handling was not obvious at first because fixture `StartTime` arrived as a numeric millisecond timestamp, while many app parsers assume ISO strings.
+- The product would benefit from clearer World Cup documentation around canonical league IDs, fixture selection, and which devnet fixtures are representative of the hackathon feed.
+- Error responses and activation states need to be surfaced carefully in the app, because a missing token, guest JWT, or wrong league selection can otherwise look like a product bug instead of an integration/setup issue.
+
+If we continued after the hackathon, the main TxLINE improvements we would want are stronger fixture discovery filters, explicit competition metadata in every snapshot response, and a small "known good World Cup fixture" endpoint or example for builders.
 
 ## Devnet activation path
 
@@ -56,26 +110,27 @@ The separate builder/admin flow is intentionally split out from the fan experien
 
 - The experience is currently optimized for a clean hackathon demo rather than a huge feature surface.
 - Local development now fails closed if live TxLINE credentials are not active.
-- Production usage must rely on live TxLINE credentials, wallet signing, and the configured backend URL.
+- Production usage relies on live TxLINE credentials, wallet signing, and the Railway backend URL configured into the Vercel build.
+- Browser wallet signing should be tested by judges with a wallet extension such as Phantom or Solflare.
 
 ## Requirement audit
 
-- Fan accessibility and UX: covered by the single-page matchroom, room creation, prediction buttons, penalty game, leaderboard, and responsive redesign.
+- Fan accessibility and UX: covered by the multi-view matchroom, room creation, prediction buttons, penalty game, leaderboard, and responsive redesign.
 - Real-time responsiveness: covered by the backend match route refreshing TxLINE match snapshots every 15 seconds, with explicit loading and error recovery states.
 - Originality and value creation: covered by the combined room, live prediction, pundit recap, leaderboard, and penalty side-loop experience.
 - Commercial path: covered by premium rooms, sponsor takeovers, and season-long competitions described in the app's judging criteria section.
 - Completeness and execution: mostly covered locally by sign-in, rooms, prediction scoring, penalty scoring, leaderboard, backend routes, and tests.
 - Hard gate - TxLINE live input: implemented in `server.js`; the backend no longer returns demo match data when activation is missing.
-- Hard gate - Solana signup: implemented with browser wallet connect plus message signing, but must be verified on the deployed site with a real wallet extension.
-- Hard gate - working access: still requires a public deployed frontend or API URL.
+- Hard gate - Solana signup: implemented with browser wallet connect plus message signing; activation wallet and devnet balance have been verified locally.
+- Hard gate - working access: covered by the deployed Vercel frontend and Railway backend URLs above.
 - Hard gate - demo video: still requires a Loom or YouTube link up to 5 minutes.
 - Hard gate - technical docs and endpoint list: covered in this file.
-- Hard gate - TxLINE API feedback: still needs the team's final written feedback after live credential testing.
+- Hard gate - TxLINE API feedback: covered in this file.
 
 ## Submission checklist
 
 - Replace the final demo video link.
-- Replace the deployment link with the public app or backend endpoint.
-- Confirm the production environment variables are set for live TxLINE data.
-- Verify the wallet extension flow on the deployed site.
+- Public app and backend links are included above.
+- Production environment variables are set for live TxLINE data on Railway and Vercel.
+- Verify the wallet extension flow on the deployed site before recording the final demo video.
 - If showing the builder path, demonstrate the devnet preview panel and the activation script together.

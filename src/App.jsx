@@ -8,7 +8,7 @@ const initialMatch = {
   away: 'Live away',
   minute: 0,
   score: '0 - 0',
-  momentum: 'Waiting for TxLINE',
+  momentum: { home: 50, away: 50, label: 'Waiting for TxLINE', drivers: [] },
   lastEvent: 'Connect TxLINE access to load the live feed.',
   odds: 'Waiting for odds',
   source: 'pending'
@@ -21,9 +21,9 @@ const challengeOptions = [
 ];
 
 const penaltyOptions = [
-  { id: 'left', label: 'Left corner' },
-  { id: 'center', label: 'Down the middle' },
-  { id: 'right', label: 'Right corner' }
+  { id: 'left', label: 'Left corner', x: 18, y: 30 },
+  { id: 'center', label: 'Down the middle', x: 50, y: 42 },
+  { id: 'right', label: 'Right corner', x: 82, y: 30 }
 ];
 
 const productMapNodes = [
@@ -86,6 +86,7 @@ const initialFeed = [
 const appViews = [
   { id: 'live', label: 'Live' },
   { id: 'games', label: 'Games' },
+  { id: 'penalty', label: 'Penalty' },
   { id: 'rooms', label: 'Rooms' },
   { id: 'standings', label: 'Standings' },
   { id: 'setup', label: 'Setup' }
@@ -99,8 +100,13 @@ const viewDetails = {
   },
   games: {
     eyebrow: 'Fan games',
-    title: 'Predict, shoot, climb',
-    copy: 'Quick prediction and penalty loops keep the room busy between real match events without drifting into wagering.'
+    title: 'Predict, read, climb',
+    copy: 'Quick prediction and Hi-Lo loops keep the room busy between real match events without drifting into wagering.'
+  },
+  penalty: {
+    eyebrow: 'Penalty page',
+    title: 'Step up from the spot',
+    copy: 'A dedicated football mini-game with keeper tells, shot power, animated ball flight, and room points for logged-in fans.'
   },
   rooms: {
     eyebrow: 'Room studio',
@@ -137,6 +143,8 @@ const punditVoices = [
   }
 ];
 
+const WALLET_STEP_TIMEOUT_MS = 20000;
+
 function buildFeedItem(title, detail, tone = 'neutral') {
   return {
     id: `${title}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -144,6 +152,16 @@ function buildFeedItem(title, detail, tone = 'neutral') {
     detail,
     tone
   };
+}
+
+function withTimeout(promise, message, timeoutMs = WALLET_STEP_TIMEOUT_MS) {
+  let timeoutId;
+
+  const timeout = new Promise((_, reject) => {
+    timeoutId = window.setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timeoutId));
 }
 
 function App() {
@@ -155,7 +173,11 @@ function App() {
   const [selectedOption, setSelectedOption] = useState('');
   const [penaltyDirection, setPenaltyDirection] = useState('');
   const [penaltyKeeper, setPenaltyKeeper] = useState('');
-  const [penaltyStatus, setPenaltyStatus] = useState('Sign in, pick a corner, and settle one quick penalty.');
+  const [penaltyStatus, setPenaltyStatus] = useState('Sign in, read the keeper, charge the run-up, and take the shot.');
+  const [penaltyPhase, setPenaltyPhase] = useState('ready');
+  const [penaltyCharge, setPenaltyCharge] = useState(56);
+  const [keeperTell, setKeeperTell] = useState('The keeper is bouncing on the line.');
+  const [keeperPattern, setKeeperPattern] = useState('balanced');
   const [penaltyStreak, setPenaltyStreak] = useState(0);
   const [penaltyGoals, setPenaltyGoals] = useState(0);
   const [penaltyAttempts, setPenaltyAttempts] = useState(0);
@@ -182,6 +204,13 @@ function App() {
   const [builderError, setBuilderError] = useState('');
   const [builderLoading, setBuilderLoading] = useState(false);
   const [apiStatus, setApiStatus] = useState(null);
+  const [liveEvents, setLiveEvents] = useState([]);
+  const [liveTimeline, setLiveTimeline] = useState([]);
+  const [replayFrames, setReplayFrames] = useState([]);
+  const [hiLoRound, setHiLoRound] = useState(null);
+  const [hiLoStatus, setHiLoStatus] = useState('Pick higher or lower against the next captured live pressure frame.');
+  const [hiLoChoice, setHiLoChoice] = useState('');
+  const [inviteUrl, setInviteUrl] = useState('');
 
   useEffect(() => {
     if (!signedIn) return;
@@ -216,15 +245,17 @@ function App() {
     setMatchError('');
 
     try {
-      const [healthRes, matchRes, roomsRes] = await Promise.all([
+      const [healthRes, matchRes, roomsRes, replayRes] = await Promise.all([
         fetch(`${API_BASE}/api/health`),
-        fetch(`${API_BASE}/api/match`),
-        fetch(`${API_BASE}/api/rooms`)
+        fetch(`${API_BASE}/api/live`),
+        fetch(`${API_BASE}/api/rooms`),
+        fetch(`${API_BASE}/api/live/replay`)
       ]);
 
       const healthData = await healthRes.json().catch(() => ({}));
       const matchData = await matchRes.json().catch(() => ({}));
       const roomsData = await roomsRes.json().catch(() => ({}));
+      const replayData = await replayRes.json().catch(() => ({}));
 
       if (healthRes.ok) {
         setApiStatus(healthData.txline || null);
@@ -235,6 +266,10 @@ function App() {
       }
 
       setMatch(matchData);
+      setLiveEvents(matchData.events || []);
+      setLiveTimeline(matchData.timeline || []);
+      setHiLoRound(matchData.hiLo || null);
+      setReplayFrames(replayData.frames || matchData.replay || []);
       setActivityFeed((prev) => [
         buildFeedItem('Match refreshed', `${matchData.home} vs ${matchData.away} at ${matchData.minute}' with ${matchData.score}.`, 'accent'),
         ...prev
@@ -267,12 +302,13 @@ function App() {
 
   const leaderboard = useMemo(() => sortLeaderboard(players), [players]);
   const scoreParts = useMemo(() => String(match.score).split(' - '), [match.score]);
+  const momentum = typeof match.momentum === 'object' ? match.momentum : { home: 50, away: 50, label: match.momentum, drivers: [] };
   const liveSignals = useMemo(() => [
     { label: 'Live minute', value: `${match.minute}'` },
     { label: 'Scoreline', value: match.score },
     { label: 'Market odds', value: match.odds },
-    { label: 'Match read', value: match.momentum }
-  ], [match]);
+    { label: 'Match read', value: momentum.label }
+  ], [match, momentum.label]);
   const punditNotes = useMemo(() => [
     {
       title: 'Momentum read',
@@ -314,6 +350,11 @@ function App() {
     return `${Math.round((penaltyGoals / penaltyAttempts) * 100)}%`;
   }, [penaltyAttempts, penaltyGoals]);
 
+  const shotTarget = useMemo(
+    () => penaltyOptions.find((option) => option.id === penaltyDirection) || penaltyOptions[1],
+    [penaltyDirection]
+  );
+
   const handleSignIn = async () => {
     if (signingIn) return;
 
@@ -324,20 +365,22 @@ function App() {
     }
 
     setSigningIn(true);
-      setFeedback('Connecting your wallet...');
+    setFeedback('Opening your Solana wallet. Approve the connection popup to continue.');
 
     try {
-      const response = await provider.connect();
+      const response = await withTimeout(
+        provider.connect(),
+        'Wallet connection timed out. Reopen your wallet extension and try again.'
+      );
       const connectedAddress = response?.publicKey?.toString?.() || response?.publicKey || '7x9a1b2c3d4e5f6';
       const loginMessage = `Sign in to Momentum League for live World Cup predictions as ${connectedAddress}`;
       const encodedMessage = new TextEncoder().encode(loginMessage);
-      let signedPayload;
+      setFeedback('Connection approved. Now sign the Momentum League message in your wallet.');
 
-      try {
-        signedPayload = await provider.signMessage(encodedMessage, 'utf8');
-      } catch {
-        signedPayload = await provider.signMessage(encodedMessage);
-      }
+      const signedPayload = await withTimeout(
+        provider.signMessage(encodedMessage),
+        'Message signing timed out. Check for a hidden wallet popup and try again.'
+      );
 
       setWallet(connectedAddress);
       setProof(signedPayload?.signature ? `${signedPayload.signature.length} bytes` : 'signed');
@@ -345,8 +388,9 @@ function App() {
       setProviderAvailable(true);
       setFeedback('Wallet signed in. You are ready for live predictions.');
       setActivityFeed((prev) => [buildFeedItem('Wallet connected', formatAddress(connectedAddress), 'signal'), ...prev].slice(0, 5));
-    } catch {
-      setFeedback('Wallet sign-in was cancelled. You can try again when ready.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Wallet sign-in was cancelled. You can try again when ready.';
+      setFeedback(message);
     } finally {
       setSigningIn(false);
     }
@@ -399,34 +443,122 @@ function App() {
       return;
     }
 
-    const isCorrect = choiceId === 'goal';
-    const points = scorePrediction(choiceId, 'goal', timeLeft);
     const selectedChoice = challengeOptions.find((option) => option.id === choiceId);
+    const optimisticPoints = scorePrediction(choiceId, 'goal', timeLeft);
 
     setSelectedOption(choiceId);
-    setPlayers((prev) => {
-      const hasUser = prev.some((player) => player.name === 'You');
-      if (!hasUser) {
-        return [{ id: 'you', name: 'You', wallet: wallet || 'connected-wallet', score: points }, ...prev];
-      }
-
-      return prev.map((player) => player.name === 'You' ? { ...player, score: player.score + points } : player);
-    });
-    setFeedback(isCorrect ? 'Perfect read. The momentum flipped in your favor.' : 'The market moved differently. Try the next round.');
-    setActivityFeed((prev) => [buildFeedItem(selectedChoice?.label || 'Prediction locked', selectedChoice?.detail || 'The room is waiting on the next swing.', isCorrect ? 'signal' : 'neutral'), ...prev].slice(0, 5));
+    setFeedback('Prediction locked. Settling against the live TxLINE event frame...');
+    setActivityFeed((prev) => [buildFeedItem(selectedChoice?.label || 'Prediction locked', selectedChoice?.detail || 'The room is waiting on the next swing.', 'accent'), ...prev].slice(0, 5));
 
     if (roomId) {
       try {
-        await fetch(`${API_BASE}/api/rooms/${roomId}/predictions`, {
+        const response = await fetch(`${API_BASE}/api/rooms/${roomId}/predictions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerName: 'You', selection: choiceId })
+          body: JSON.stringify({ playerName: 'You', wallet, selection: choiceId })
         });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Prediction settlement failed.');
+        setPlayers(result.room.leaderboard.map((player, index) => ({ ...player, id: player.id || index + 1 })));
+        setFeedback(`${result.message} +${result.points} pts`);
+        setActivityFeed((prev) => [buildFeedItem('Prediction settled', `${result.actual}: +${result.points} pts`, result.correct ? 'signal' : 'neutral'), ...prev].slice(0, 5));
       } catch {
-        // Ignore backend sync failures in the demo flow.
+        setPlayers((prev) => {
+          const hasUser = prev.some((player) => player.name === 'You');
+          if (!hasUser) {
+            return [{ id: 'you', name: 'You', wallet: wallet || 'connected-wallet', score: optimisticPoints }, ...prev];
+          }
+
+          return prev.map((player) => player.name === 'You' ? { ...player, score: player.score + optimisticPoints } : player);
+        });
+        setFeedback('The room settlement endpoint was unavailable, so this prediction is held locally.');
       }
+      return;
+    }
+
+    setFeedback('Create a room first so predictions can settle onto the shared leaderboard.');
+  };
+
+  const handleHiLo = async (choice) => {
+    if (!signedIn) {
+      setHiLoStatus('Sign in with Solana to play Hi-Lo.');
+      return;
+    }
+
+    if (!roomId || !hiLoRound) {
+      setHiLoStatus('Create a room and wait for a live pressure frame first.');
+      return;
+    }
+
+    setHiLoChoice(choice);
+    setHiLoStatus('Settling Hi-Lo against the latest captured frame...');
+
+    try {
+      const response = await fetch(`${API_BASE}/api/rooms/${roomId}/hi-lo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerName: 'You',
+          wallet,
+          choice,
+          previousValue: hiLoRound.previousValue,
+          currentValue: hiLoRound.currentValue
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Hi-Lo settlement failed.');
+      setPlayers(result.room.leaderboard.map((player, index) => ({ ...player, id: player.id || index + 1 })));
+      setHiLoStatus(`${result.message} +${result.points} pts`);
+      setActivityFeed((prev) => [buildFeedItem('Hi-Lo settled', `${choice} vs ${result.actual}: +${result.points} pts`, result.correct ? 'signal' : 'neutral'), ...prev].slice(0, 5));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Hi-Lo settlement failed.';
+      setHiLoStatus(message);
     }
   };
+
+  const handleCopyInvite = async () => {
+    if (!roomId) {
+      setRoomStatus('Create a room before sharing an invite.');
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/api/rooms/${roomId}/invite`);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Invite link failed.');
+      setInviteUrl(result.inviteUrl);
+      await navigator.clipboard?.writeText(result.inviteUrl);
+      setRoomStatus('Invite link copied.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Invite link could not be copied.';
+      setRoomStatus(message);
+    }
+  };
+
+  useEffect(() => {
+    const keeperInterval = window.setInterval(() => {
+      setKeeperPattern((prev) => {
+        if (penaltyPhase === 'flight') return prev;
+        if (prev === 'balanced') return 'leans-left';
+        if (prev === 'leans-left') return 'leans-right';
+        return 'balanced';
+      });
+    }, 1400);
+
+    return () => window.clearInterval(keeperInterval);
+  }, [penaltyPhase]);
+
+  useEffect(() => {
+    const chargeInterval = window.setInterval(() => {
+      setPenaltyCharge((prev) => {
+        if (penaltyPhase === 'flight') return prev;
+        const next = prev + 7;
+        return next > 96 ? 34 : next;
+      });
+    }, 260);
+
+    return () => window.clearInterval(chargeInterval);
+  }, [penaltyPhase]);
 
   const handlePenaltyKick = (directionId) => {
     if (!signedIn) {
@@ -436,20 +568,37 @@ function App() {
     }
 
     const directionIndex = penaltyOptions.findIndex((option) => option.id === directionId);
-    const keeperIndex = (Date.now() + match.minute + penaltyAttempts) % penaltyOptions.length;
+    const pressureBias = penaltyCharge > 78 ? 1 : penaltyCharge < 45 ? -1 : 0;
+    const patternBias = keeperPattern === 'leans-left' ? -1 : keeperPattern === 'leans-right' ? 1 : 0;
+    const matchMinute = Number.parseInt(String(match.minute || 0), 10) || 0;
+    const keeperIndex = Math.max(0, Math.min(2, (Date.now() + matchMinute + penaltyAttempts + pressureBias + patternBias) % penaltyOptions.length));
     const shotChoice = penaltyOptions[directionIndex] || penaltyOptions[0];
     const keeperChoice = penaltyOptions[keeperIndex];
-    const scored = shotChoice.id !== keeperChoice.id;
-    const points = scored ? 35 + Math.min(penaltyStreak * 5, 25) : 0;
+    const sweetSpot = penaltyCharge >= 52 && penaltyCharge <= 86;
+    const scored = shotChoice.id !== keeperChoice.id && sweetSpot;
+    const points = scored ? 45 + Math.min(penaltyStreak * 8, 40) + Math.round((100 - Math.abs(70 - penaltyCharge)) / 8) : 0;
 
     setPenaltyDirection(shotChoice.id);
     setPenaltyKeeper(keeperChoice.id);
+    setPenaltyPhase('flight');
+    setKeeperTell(`Keeper committed ${keeperChoice.label.toLowerCase()}.`);
     setPenaltyAttempts((prev) => prev + 1);
+
+    window.setTimeout(() => {
+      setPenaltyPhase(scored ? 'goal' : 'saved');
+    }, 820);
+
+    window.setTimeout(() => {
+      setPenaltyPhase('ready');
+      setPenaltyDirection('');
+      setPenaltyKeeper('');
+      setKeeperTell('The keeper resets on the line.');
+    }, 2200);
 
     if (scored) {
       setPenaltyGoals((prev) => prev + 1);
       setPenaltyStreak((prev) => prev + 1);
-      setPenaltyStatus(`Goal. Keeper went ${keeperChoice.label.toLowerCase()}, you picked ${shotChoice.label.toLowerCase()}.`);
+      setPenaltyStatus(`Goal. ${Math.round(penaltyCharge)}% power, keeper went ${keeperChoice.label.toLowerCase()}, shot hit ${shotChoice.label.toLowerCase()}.`);
       setPlayers((prev) => {
         const hasUser = prev.some((player) => player.name === 'You');
         if (!hasUser) {
@@ -463,8 +612,8 @@ function App() {
     }
 
     setPenaltyStreak(0);
-    setPenaltyStatus(`Saved. Keeper read ${shotChoice.label.toLowerCase()}.`);
-    setActivityFeed((prev) => [buildFeedItem('Penalty saved', 'The keeper guessed right. Take another one.', 'neutral'), ...prev].slice(0, 5));
+    setPenaltyStatus(sweetSpot ? `Saved. Keeper read ${shotChoice.label.toLowerCase()}.` : `Missed. ${Math.round(penaltyCharge)}% power was outside the sweet spot.`);
+    setActivityFeed((prev) => [buildFeedItem(scored ? 'Penalty scored' : 'Penalty missed', sweetSpot ? 'The keeper got across.' : 'The strike was not clean.', 'neutral'), ...prev].slice(0, 5));
   };
 
   const handleNextPunditTake = () => {
@@ -524,6 +673,9 @@ function App() {
   const roomRoster = leaderboard.slice(0, 4);
   const activeViewDetails = viewDetails[activeView] || viewDetails.live;
   const txlineReady = Boolean(apiStatus?.hasGuestJwt && apiStatus?.hasApiToken && !apiStatus?.demoMode);
+  const currentPlayer = leaderboard.find((player) => player.name === 'You' || player.wallet === wallet);
+  const currentRank = currentPlayer ? leaderboard.findIndex((player) => player.id === currentPlayer.id) + 1 : null;
+  const currentAccuracy = currentPlayer?.predictions ? `${Math.round((currentPlayer.correct / currentPlayer.predictions) * 100)}%` : '0%';
 
   return (
     <div className={`app-shell view-${activeView}`}>
@@ -557,10 +709,10 @@ function App() {
           <p className="view-copy">{activeViewDetails.copy}</p>
         </div>
         <div className="view-status">
-          <span className={txlineReady ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
-            {txlineReady ? 'TxLINE active' : 'TxLINE not active'}
+          <span className={txlineReady && match.timingStatus !== 'past' ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
+            {txlineReady ? `TxLINE ${match.timingStatus || 'active'}` : 'TxLINE not active'}
           </span>
-          <span className="status-chip">{match.source === 'txline' ? `Fixture ${match.fixtureId || 'live'}` : 'No live fixture loaded'}</span>
+          <span className="status-chip">{match.source === 'txline' ? `${match.feedLabel || 'World Cup feed'} / Fixture ${match.fixtureId || 'live'}` : 'No live fixture loaded'}</span>
           <span className="status-chip">{signedIn ? `Wallet ${formatAddress(wallet)}` : 'Wallet required for play'}</span>
         </div>
       </section>
@@ -597,7 +749,7 @@ function App() {
           <div className="hero-stat-card">
             <span className="stat-label">Now live</span>
             <h3>{match.home} vs {match.away}</h3>
-            <p>{match.minute}' / {match.score} / {match.momentum}</p>
+            <p>{match.minute}' / {match.score} / {momentum.label}</p>
           </div>
 
           <div className="hero-metric-grid">
@@ -710,11 +862,29 @@ function App() {
                 </div>
                 <div className="score-center">
                   <span>{match.score}</span>
-                  <small>{match.momentum}</small>
+                  <small>{momentum.label}</small>
                 </div>
                 <div>
                   <h3>{match.away}</h3>
                   <p className="score-value">{scoreParts[1] || 0}</p>
+                </div>
+              </div>
+
+              <div className="momentum-panel">
+                <div className="momentum-header">
+                  <div>
+                    <p className="eyebrow">Momentum engine</p>
+                    <h3>{momentum.label}</h3>
+                  </div>
+                  <span className="pill">{momentum.home}% / {momentum.away}%</span>
+                </div>
+                <div className="momentum-track" aria-label={`${match.home} momentum ${momentum.home} percent`}>
+                  <span className="momentum-fill" style={{ width: `${momentum.home}%` }} />
+                </div>
+                <div className="momentum-driver-row">
+                  {(momentum.drivers || []).map((driver) => (
+                    <span key={driver}>{driver}</span>
+                  ))}
                 </div>
               </div>
 
@@ -730,6 +900,8 @@ function App() {
               <div className="info-grid">
                 <article className="info-card info-card-wide">
                   <p><strong>Latest event:</strong> {match.lastEvent}</p>
+              <p><strong>Competition feed:</strong> {match.feedLabel || 'World Cup feed pending'}{match.leagueId ? ` / League ${match.leagueId}` : ''}</p>
+              <p><strong>Fixture timing:</strong> {match.timingStatus || 'unknown'}{match.startTime ? ` / ${new Date(match.startTime).toLocaleString()}` : ''}</p>
                   <p><strong>Data source:</strong> {match.source === 'txline' ? `TxLINE live input${match.endpoint ? ` / ${match.endpoint}` : ''}` : 'TxLINE live input required'}</p>
                 </article>
                 <article className="info-card">
@@ -737,8 +909,93 @@ function App() {
                   <p><strong>Status:</strong> {roomStatus}</p>
                 </article>
               </div>
+
+              <div className="live-intel-grid">
+                <article className="live-intel-card">
+                  <div className="feed-header">
+                    <p className="eyebrow">Event cards</p>
+                    <span className="pill">{liveEvents.length} live</span>
+                  </div>
+                  <div className="event-card-grid">
+                    {liveEvents.length ? liveEvents.map((event) => (
+                      <div key={event.id} className={`event-card event-card-${event.weight}`}>
+                        <span>{event.type}</span>
+                        <strong>{event.title}</strong>
+                        <p>{event.detail}</p>
+                      </div>
+                    )) : (
+                      <div className="empty-card">
+                        <strong>No event frame yet</strong>
+                        <p>TxLINE must return the active fixture before event cards render.</p>
+                      </div>
+                    )}
+                  </div>
+                </article>
+
+                <article className="live-intel-card">
+                  <div className="feed-header">
+                    <p className="eyebrow">Timeline</p>
+                    <span className="pill">{match.lastUpdatedAt ? 'live' : 'pending'}</span>
+                  </div>
+                  <div className="timeline-list">
+                    {liveTimeline.length ? liveTimeline.map((item) => (
+                      <div key={item.id} className="timeline-item">
+                        <span>{item.minute}'</span>
+                        <div>
+                          <strong>{item.title}</strong>
+                          <p>{item.detail}</p>
+                        </div>
+                      </div>
+                    )) : (
+                      <div className="empty-card">
+                        <strong>No timeline yet</strong>
+                        <p>The first live snapshot will create the match timeline.</p>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              </div>
             </div>
           )}
+        </section>
+
+        <section className="panel hi-lo-panel" id="hi-lo">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Hi-Lo pressure</p>
+              <h2>Read the next live frame</h2>
+            </div>
+            <span className="pill">{hiLoRound ? hiLoRound.stat : 'Waiting'}</span>
+          </div>
+
+          <div className="hi-lo-board">
+            <article>
+              <span>Previous</span>
+              <strong>{hiLoRound ? `${hiLoRound.previousValue}${hiLoRound.unit}` : '--'}</strong>
+            </article>
+            <article>
+              <span>Current</span>
+              <strong>{hiLoRound ? `${hiLoRound.currentValue}${hiLoRound.unit}` : '--'}</strong>
+            </article>
+          </div>
+
+          <p className="room-status">{hiLoRound?.prompt || 'Waiting for TxLINE to capture a momentum frame.'}</p>
+
+          <div className="penalty-choice-row" role="group" aria-label="Choose Hi-Lo direction">
+            {['higher', 'lower'].map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                className={hiLoChoice === choice ? 'penalty-choice penalty-choice-active' : 'penalty-choice'}
+                onClick={() => handleHiLo(choice)}
+                disabled={!signedIn || !hiLoRound || Boolean(matchError)}
+              >
+                {choice}
+              </button>
+            ))}
+          </div>
+
+          <p className="feedback">{hiLoStatus}</p>
         </section>
 
         <section className="panel challenge-panel" id="challenge">
@@ -804,6 +1061,13 @@ function App() {
             <span className="status-chip status-chip-compact">{roomId ? `Room ${roomId.slice(0, 8)}` : 'No room yet'}</span>
           </div>
 
+          <div className="share-row">
+            <button type="button" className="pill pill-button" onClick={handleCopyInvite} disabled={!roomId}>
+              Copy invite
+            </button>
+            <span>{inviteUrl || (roomId ? 'Invite link ready after copy.' : 'Create a room to unlock sharing.')}</span>
+          </div>
+
           <div className="room-roster">
             {roomRoster.length ? roomRoster.map((player, index) => (
               <article key={player.id} className="roster-card">
@@ -824,27 +1088,50 @@ function App() {
         </section>
       </main>
 
-      <section className="panel penalty-panel" id="penalty">
+      <section className={`panel penalty-panel penalty-phase-${penaltyPhase}`} id="penalty">
         <div className="panel-heading panel-heading-stack">
           <div>
-            <p className="eyebrow">Fun penalty</p>
-            <h2>Take one while the match breathes</h2>
+            <p className="eyebrow">Penalty arena</p>
+            <h2>Beat the keeper from twelve yards</h2>
           </div>
           <p className="section-copy">
-            A logged-in side game for downtime between live events. It keeps the room playful without turning the product into betting.
+            Read the keeper tell, catch the power sweet spot, choose a corner, and watch the shot fly. Goals add room points without turning the product into betting.
           </p>
         </div>
 
         <div className="penalty-layout">
-          <div className="penalty-pitch" aria-label="Penalty shootout game">
+          <div className="penalty-arena" aria-label="Penalty shootout game">
+            <div className="stadium-lights" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
             <div className="goal-frame" aria-hidden="true">
+              <span className="goal-post goal-post-left" />
+              <span className="goal-post goal-post-right" />
+              <span className="goal-crossbar" />
               <span className="goal-net goal-net-left" />
               <span className="goal-net goal-net-center" />
               <span className="goal-net goal-net-right" />
-              {penaltyKeeper && <span className={`keeper keeper-${penaltyKeeper}`} />}
-              {penaltyDirection && <span className={`shot shot-${penaltyDirection}`} />}
+              <span className={`keeper keeper-${penaltyKeeper || keeperPattern}`}>
+                <span className="keeper-head" />
+                <span className="keeper-body" />
+                <span className="keeper-arm keeper-arm-left" />
+                <span className="keeper-arm keeper-arm-right" />
+                <span className="keeper-leg keeper-leg-left" />
+                <span className="keeper-leg keeper-leg-right" />
+              </span>
+              <span className={`net-ripple net-ripple-${penaltyDirection || 'center'}`} />
             </div>
-            <div className="penalty-spot" aria-hidden="true" />
+            <div className="six-yard-box" aria-hidden="true" />
+            <div className="penalty-arc" aria-hidden="true" />
+            <div className="run-up-lane" aria-hidden="true" />
+            <span className={`shot-trail shot-trail-${penaltyDirection || 'center'}`} style={{ '--shot-x': `${shotTarget.x}%`, '--shot-y': `${shotTarget.y}%` }} />
+            <span className={`football football-${penaltyPhase}`} style={{ '--shot-x': `${shotTarget.x}%`, '--shot-y': `${shotTarget.y}%` }}>
+              <span />
+            </span>
+            <span className="penalty-spot" aria-hidden="true" />
           </div>
 
           <div className="penalty-controls">
@@ -863,6 +1150,22 @@ function App() {
               </article>
             </div>
 
+            <div className="keeper-readout">
+              <span>Keeper read</span>
+              <strong>{keeperTell}</strong>
+            </div>
+
+            <div className="power-meter" aria-label={`Shot power ${Math.round(penaltyCharge)} percent`}>
+              <div className="power-meter-top">
+                <span>Power</span>
+                <strong>{Math.round(penaltyCharge)}%</strong>
+              </div>
+              <div className="power-track">
+                <span className="power-sweet-spot" />
+                <span className="power-fill" style={{ width: `${penaltyCharge}%` }} />
+              </div>
+            </div>
+
             <p className="room-status">{penaltyStatus}</p>
 
             <div className="penalty-choice-row" role="group" aria-label="Choose penalty direction">
@@ -872,7 +1175,7 @@ function App() {
                   type="button"
                   className={penaltyDirection === option.id ? 'penalty-choice penalty-choice-active' : 'penalty-choice'}
                   onClick={() => handlePenaltyKick(option.id)}
-                  disabled={!signedIn}
+                  disabled={!signedIn || penaltyPhase === 'flight'}
                 >
                   {option.label}
                 </button>
@@ -921,6 +1224,29 @@ function App() {
         </div>
 
         <div className="leaderboard-layout">
+          <div className="profile-grid">
+            <article className="profile-card">
+              <span className="profile-label">Fan profile</span>
+              <strong>{signedIn ? formatAddress(wallet) : 'Guest'}</strong>
+              <p>{signedIn ? 'Wallet identity is ready for rooms, predictions, and penalty points.' : 'Sign in to start building a matchday profile.'}</p>
+            </article>
+            <article className="profile-card">
+              <span className="profile-label">Rank</span>
+              <strong>{currentRank ? `#${currentRank}` : '--'}</strong>
+              <p>{currentPlayer ? `${currentPlayer.score} total points` : 'Play a round to enter the table.'}</p>
+            </article>
+            <article className="profile-card">
+              <span className="profile-label">Accuracy</span>
+              <strong>{currentAccuracy}</strong>
+              <p>{currentPlayer?.predictions || 0} settled reads</p>
+            </article>
+            <article className="profile-card">
+              <span className="profile-label">Penalty form</span>
+              <strong>{penaltyRate}</strong>
+              <p>{penaltyGoals} goals from {penaltyAttempts} attempts</p>
+            </article>
+          </div>
+
           <div className="leaderboard-card">
             <div className="leaderboard-list">
               {leaderboard.length ? leaderboard.map((player, index) => (
@@ -992,6 +1318,64 @@ function App() {
               <p><strong>Room state:</strong> {punditNotes[2].detail}</p>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="panel replay-panel">
+        <div className="panel-heading panel-heading-stack">
+          <div>
+            <p className="eyebrow">Replay mode</p>
+            <h2>Captured TxLINE frames</h2>
+          </div>
+          <p className="section-copy">
+            Replay uses snapshots captured from live API calls during this session, giving judges a dependable way to inspect how the room responds to changing data.
+          </p>
+        </div>
+
+        <div className="replay-strip">
+          {replayFrames.length ? replayFrames.map((frame) => (
+            <article key={frame.id} className="replay-card">
+              <span>{frame.minute}'</span>
+              <strong>{frame.score}</strong>
+              <p>{frame.title}</p>
+              <small>{frame.momentum?.label || 'Momentum pending'}</small>
+            </article>
+          )) : (
+            <div className="empty-card">
+              <strong>No replay frames yet</strong>
+              <p>Refresh live data once TxLINE is active to capture replayable frames.</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="panel monetization-panel">
+        <div className="panel-heading panel-heading-stack">
+          <div>
+            <p className="eyebrow">Business loops</p>
+            <h2>Ways this becomes a premium fan product</h2>
+          </div>
+          <p className="section-copy">
+            The room format creates natural surfaces for payments, creators, and sponsors without interrupting the matchday loop.
+          </p>
+        </div>
+
+        <div className="monetization-grid">
+          <article>
+            <span>Premium rooms</span>
+            <strong>Private leagues</strong>
+            <p>Fans pay for season rooms, custom avatars, deeper stats, and prize eligibility.</p>
+          </article>
+          <article>
+            <span>Sponsors</span>
+            <strong>Branded moments</strong>
+            <p>Event cards and penalty rounds can carry sponsor-funded boosts during verified live moments.</p>
+          </article>
+          <article>
+            <span>Creators</span>
+            <strong>Hosted matchrooms</strong>
+            <p>Influencers and fan channels can run paid watch rooms with persistent leaderboards.</p>
+          </article>
         </div>
       </section>
 

@@ -1,35 +1,61 @@
 # Momentum League
 
-Momentum League is a polished World Cup fan experience that turns live TxLINE match context into a complete MatchRoom OS. The app combines a React frontend with a lightweight Express backend to create Solana-gated rooms, live prediction loops, penalty games, pundit-style recaps, and leaderboard updates.
+Momentum League is a World Cup MatchRoom OS powered by TxLINE and Solana sign-in. It turns live fixture, score, odds, and event context into a fan product with live rooms, quick predictions, Hi-Lo pressure reads, an animated penalty game, leaderboard progression, replay frames, and AI-style pundit recaps.
+
+## Live deployment
+
+- Frontend: https://fan-product-dun.vercel.app
+- Backend API: https://momentum-league-api-production.up.railway.app
+- Health check: https://momentum-league-api-production.up.railway.app/api/health
+- Live match feed: https://momentum-league-api-production.up.railway.app/api/live
+
+The production frontend is built with `VITE_API_BASE_URL=https://momentum-league-api-production.up.railway.app`.
+
+## Current verification
+
+- TxLINE devnet credentials are active in production.
+- Demo mode is off.
+- World Cup-scoped league IDs are configured as `72`.
+- `/api/live` currently selects the next upcoming World Cup-scoped fixture rather than a past match.
+- Last verified public live payload returned France vs Spain, fixture `18237038`, `timingStatus: upcoming`.
+- Solana activation wallet: `HvCarSScyaWEBWmevCKTgc55L54GNotqhnZRt7us63TL`.
+- Activation wallet balance verified on devnet: `4.99586664 SOL`.
 
 ## What this project does
 
-- Presents a premium, fan-friendly app shell with Live, Games, Rooms, Standings, and Setup views.
-- Lets users connect a Solana wallet (via a wallet provider when available).
-- Uses a product map to tie identity, live TxLINE data, room play, and recaps into one loop.
-- Includes an AI pundit switcher so the recap layer feels more live and interactive.
-- Offers live-style prediction challenges tied to match momentum.
-- Adds a wallet-gated penalty mini-game for playful downtime between live match events.
-- Supports room creation and leaderboard tracking through a simple backend.
-- Adds a separate builder/admin preview path for the TxLINE devnet activation flow.
-- Includes test coverage for the core game logic.
+- Presents a premium multi-view app shell: Live, Games, Penalty, Rooms, Standings, and Setup.
+- Uses TxLINE fixtures, score snapshots, and odds snapshots as live inputs.
+- Filters fixtures to the configured World Cup league and prefers active or upcoming matches.
+- Lets users connect a Solana wallet through browser wallet `connect()` and `signMessage()`.
+- Creates watch rooms and room invite links through the backend.
+- Settles prediction and Hi-Lo rounds against normalized live TxLINE-derived event/momentum data.
+- Includes a dedicated animated penalty page with keeper tells, power timing, ball flight, saves, misses, goals, and room points.
+- Captures replay frames from live backend calls so the demo remains inspectable when there is limited live match activity.
+- Provides a builder/admin route for previewing TxLINE devnet activation accounts.
 
 ## Project structure
 
-- `src/` – frontend React app
-- `src/utils/gameLogic.js` – prediction scoring and display helpers
-- `src/utils/gameLogic.test.js` – unit tests for the game logic
-- `server.js` – Express backend for rooms and match endpoints
-- `data/rooms.json` – persisted room state
+- `src/` - React frontend.
+- `src/utils/gameLogic.js` - prediction, Hi-Lo, momentum, and display helpers.
+- `src/utils/gameLogic.test.js` - unit tests for game logic.
+- `server.js` - Express backend for TxLINE normalization, rooms, scoring, and activation preview.
+- `scripts/txline-devnet-activate.mjs` - local TxLINE devnet activation script.
+- `railway.json` - Railway backend deployment config.
+- `vercel.json` - Vercel frontend deployment config.
+- `data/rooms.json` - local persisted room state.
 
 ## Tech stack
 
 - React
 - Vite
 - Express
+- Solana Web3.js
+- TxLINE API
 - Vitest
+- Railway backend deployment
+- Vercel frontend deployment
 
-## Getting started
+## Local development
 
 ### 1. Install dependencies
 
@@ -37,17 +63,35 @@ Momentum League is a polished World Cup fan experience that turns live TxLINE ma
 npm install
 ```
 
-### 2. Start the backend
+### 2. Configure local environment
+
+Create `.env.devnet.local` or `.env.local` with activated TxLINE values:
 
 ```bash
-node server.js
+TXLINE_API_ORIGIN=https://txline-dev.txodds.com
+TXLINE_API_BASE_URL=https://txline-dev.txodds.com/api
+TXLINE_GUEST_JWT=your-activated-guest-jwt
+TXLINE_API_TOKEN=your-activated-api-token
+TXLINE_DEMO_MODE=false
+TXLINE_WORLD_CUP_LEAGUE_IDS=72
+TXLINE_DEVNET_KEYPAIR_PATH=txline-activation-wallet.json
 ```
 
-The backend runs on port `3001` by default.
+For frontend local development, optionally set:
 
-### 3. Start the frontend
+```bash
+VITE_API_BASE_URL=http://localhost:3001
+```
 
-In a separate terminal:
+### 3. Start the backend
+
+```bash
+npm run start
+```
+
+The backend runs on `http://localhost:3001` by default.
+
+### 4. Start the frontend
 
 ```bash
 npm run dev
@@ -60,49 +104,52 @@ Then open the local Vite URL shown in the terminal.
 ```bash
 npm run dev
 npm run build
+npm run start
 npm test
 npm run txline:devnet:activate
 ```
 
-## Notes
+## API routes
 
-- The app does not silently fall back to demo match data. If TxLINE access is not active, the backend returns a live-access error.
-- Wallet connection uses a browser wallet provider when present, and prediction actions require Solana message signing.
-- The backend is intentionally lightweight so it can be used for hackathon previews and rapid iteration.
-- The devnet activation script generates a local wallet, subscribes on devnet free tier, and writes the activated token to `.env.devnet.local`.
-- The app exposes a builder/admin preview route that derives the devnet activation accounts before the local activation script is run.
+- `GET /api/health`
+- `GET /api/live`
+- `GET /api/live/events`
+- `GET /api/live/timeline`
+- `GET /api/live/replay`
+- `GET /api/match`
+- `GET /api/rooms`
+- `POST /api/rooms`
+- `GET /api/rooms/:roomId`
+- `GET /api/rooms/:roomId/invite`
+- `POST /api/rooms/:roomId/predictions`
+- `POST /api/rooms/:roomId/hi-lo`
+- `GET /api/leaderboard?roomId=...`
+- `POST /api/admin/txline/devnet/plan`
 
-## Demo focus
+## TxLINE endpoints used
 
-This project is aimed at the TxODDS World Cup hackathon brief: creating a compelling fan experience built around live sports data and real-time interaction.
+- `POST /auth/guest/start`
+- `GET /api/fixtures/snapshot`
+- `GET /api/scores/snapshot/:fixtureId?asOf=...`
+- `GET /api/odds/snapshot/:fixtureId`
+- `POST /api/token/activate`
 
-The current product map is:
+## Deployment notes
 
-- Solana sign-in as the entry gate.
-- TxLINE live match data as the engine.
-- Prediction rooms as the main fan action.
-- AI-style pundit recaps and live activity as the retention layer.
-- A fun penalty game as a non-wagering logged-in fan side loop.
-- Leaderboards and room history as the social proof layer.
+Backend is deployed on Railway with:
 
-## Hackathon submission checklist
+- Start command: `npm run start`
+- Health check: `/api/health`
+- Node pinned to 22 via `package.json` and `NIXPACKS_NODE_VERSION=22`
+- Runtime TxLINE variables set in Railway
 
-The repo is set up to support the required submission items below:
+Frontend is deployed on Vercel with:
 
-- Demo video: add the final Loom or YouTube link before submitting.
-- Deployed app or API endpoint: set `VITE_API_BASE_URL` to the live backend and expose the frontend publicly.
-- Live TxLINE input: fund the generated devnet wallet, run `npm run txline:devnet:activate`, and deploy with the activated `TXLINE_GUEST_JWT` plus `TXLINE_API_TOKEN`.
-- Solana sign-in: the app uses wallet message signing as the entry flow.
-- Technical notes: see `HACKATHON_SUBMISSION.md` for the brief technical summary and endpoint list.
+- Framework: Vite
+- Build command: `npm run build`
+- Output directory: `dist`
+- `VITE_API_BASE_URL` set to the Railway backend URL
 
-### Suggested environment variables
+## Submission docs
 
-```bash
-VITE_API_BASE_URL=https://your-backend.example.com
-TXLINE_API_ORIGIN=https://txline-dev.txodds.com
-TXLINE_API_BASE_URL=https://txline-dev.txodds.com/api
-TXLINE_GUEST_JWT=your-activated-guest-jwt
-TXLINE_API_TOKEN=your-activated-api-token
-TXLINE_DEMO_MODE=false
-TXLINE_DEVNET_KEYPAIR_PATH=txline-activation-wallet.json
-```
+See [HACKATHON_SUBMISSION.md](./HACKATHON_SUBMISSION.md) for the hackathon-ready technical summary, endpoint list, TxLINE API feedback, deployment links, and requirement audit.
