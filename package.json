@@ -12,7 +12,10 @@
     "preview": "vite preview",
     "start": "node server.js",
     "test": "vitest run",
-    "txline:devnet:activate": "node scripts/txline-devnet-activate.mjs"
+    "txline:devnet:activate": "node scripts/txline-devnet-activate.mjs",
+    "video:capture": "node scripts/capture-demo-assets.mjs",
+    "video:render": "remotion render video/Root.jsx MomentumLeagueDemo out/momentum-league-demo.mp4 --codec h264 --crf 18 --color-space bt709",
+    "video:thumbnail": "remotion still video/Root.jsx MomentumLeagueThumbnail out/momentum-league-thumbnail.png"
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.14",
@@ -24,7 +27,15 @@
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
+    "@remotion/cli": "^4.0.489",
+    "@remotion/google-fonts": "^4.0.489",
+    "@remotion/noise": "^4.0.489",
+    "@remotion/transitions": "^4.0.489",
     "@vitejs/plugin-react": "^4.3.1",
+    "playwright": "^1.61.1",
+    "qrcode": "^1.5.4",
+    "remotion": "^4.0.489",
+    "typescript": "^5.5.4",
     "vite": "^5.4.10",
     "vitest": "^2.1.4"
   }

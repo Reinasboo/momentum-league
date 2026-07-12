@@ -1,0 +1,175 @@
+{
+  "capturedAt": "2026-07-12T18:45:33.897Z",
+  "frontendUrl": "https://fan-product-dun.vercel.app",
+  "apiUrl": "https://momentum-league-api-production.up.railway.app",
+  "activationWallet": "HvCarSScyaWEBWmevCKTgc55L54GNotqhnZRt7us63TL",
+  "health": {
+    "ok": true,
+    "status": 200,
+    "body": {
+      "ok": true,
+      "service": "momentum-league-backend",
+      "txline": {
+        "apiBaseUrl": "https://txline-dev.txodds.com/api",
+        "hasGuestJwt": true,
+        "hasApiToken": true,
+        "demoMode": false,
+        "worldCupLeagueIds": [
+          72
+        ]
+      }
+    }
+  },
+  "live": {
+    "ok": true,
+    "status": 200,
+    "body": {
+      "home": "France",
+      "away": "Spain",
+      "minute": 0,
+      "score": "0 - 0",
+      "lastEvent": "Live score update received",
+      "odds": "No odds snapshot",
+      "phase": "",
+      "leagueId": 72,
+      "feedLabel": "World Cup league 72",
+      "timingStatus": "upcoming",
+      "fixtureId": 18237038,
+      "startTime": 1784055600000,
+      "momentum": {
+        "home": 50,
+        "away": 50,
+        "label": "balanced pressure",
+        "drivers": [
+          "0-0 scoreline",
+          "odds snapshot pending",
+          "fixture phase pending"
+        ]
+      },
+      "source": "txline",
+      "mode": "live",
+      "endpoint": "https://txline-dev.txodds.com/api/fixtures/snapshot",
+      "lastUpdatedAt": "2026-07-12T18:44:54.400Z",
+      "events": [
+        {
+          "id": "score-18237038",
+          "type": "pressure",
+          "title": "Live score update received",
+          "detail": "France 0 - 0 Spain",
+          "minute": 0,
+          "weight": "high"
+        },
+        {
+          "id": "momentum-18237038",
+          "type": "pressure",
+          "title": "balanced pressure",
+          "detail": "France 50% pressure, Spain 50%",
+          "minute": 0,
+          "weight": "medium"
+        },
+        {
+          "id": "market-18237038",
+          "type": "market",
+          "title": "Market pending",
+          "detail": "No odds snapshot",
+          "minute": 0,
+          "weight": "low"
+        }
+      ],
+      "timeline": [
+        {
+          "id": "score-18237038-0",
+          "minute": 0,
+          "type": "pressure",
+          "title": "Live score update received",
+          "detail": "France 0 - 0 Spain"
+        },
+        {
+          "id": "momentum-18237038-1",
+          "minute": 0,
+          "type": "pressure",
+          "title": "balanced pressure",
+          "detail": "France 50% pressure, Spain 50%"
+        },
+        {
+          "id": "market-18237038-2",
+          "minute": 0,
+          "type": "market",
+          "title": "Market pending",
+          "detail": "No odds snapshot"
+        }
+      ],
+      "hiLo": {
+        "id": "hi-lo-18237038-1783881894400",
+        "stat": "France momentum",
+        "prompt": "Will France's pressure read higher or lower than the last captured frame?",
+        "previousValue": 50,
+        "currentValue": 50,
+        "unit": "%",
+        "options": [
+          "higher",
+          "lower"
+        ]
+      },
+      "replay": [
+        {
+          "id": "frame-18237038-1783857419354",
+          "capturedAt": "2026-07-12T11:56:59.354Z",
+          "minute": 0,
+          "score": "0 - 0",
+          "title": "Live score update received",
+          "momentum": {
+            "home": 50,
+            "away": 50,
+            "label": "balanced pressure",
+            "drivers": [
+              "0-0 scoreline",
+              "odds snapshot pending",
+              "fixture phase pending"
+            ]
+          },
+          "odds": "No odds snapshot"
+        }
+      ]
+    }
+  },
+  "replay": {
+    "ok": true,
+    "status": 200,
+    "body": {
+      "source": "captured-txline-snapshots",
+      "frames": [
+        {
+          "id": "frame-18237038-1783857419354",
+          "capturedAt": "2026-07-12T11:56:59.354Z",
+          "minute": 0,
+          "score": "0 - 0",
+          "title": "Live score update received",
+          "momentum": {
+            "home": 50,
+            "away": 50,
+            "label": "balanced pressure",
+            "drivers": [
+              "0-0 scoreline",
+              "odds snapshot pending",
+              "fixture phase pending"
+            ]
+          },
+          "odds": "No odds snapshot"
+        }
+      ],
+      "available": true
+    }
+  },
+  "screenshots": [
+    "01-live-matchroom.png",
+    "02-wallet-signed.png",
+    "03-games.png",
+    "04-prediction-locked.png",
+    "05-penalty-ready.png",
+    "06-penalty-shot.png",
+    "07-room-created.png",
+    "08-standings-pundit.png",
+    "09-setup-activation.png"
+  ]
+}

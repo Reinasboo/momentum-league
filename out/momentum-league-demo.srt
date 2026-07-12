@@ -1,0 +1,47 @@
+1
+00:00:00,000 --> 00:00:07,000
+Momentum League turns live TxLINE match data into a playable World Cup matchroom.
+
+2
+00:00:07,000 --> 00:00:18,000
+The live room shows the selected fixture, scoreline, timeline, momentum, events, and market context from the Railway backend.
+
+3
+00:00:18,000 --> 00:00:29,000
+Solana wallet sign-in unlocks persistent fan identity, room membership, predictions, points, and replayable matchday history.
+
+4
+00:00:29,000 --> 00:00:41,000
+Prediction games and Hi-Lo pressure reads settle against normalized TxLINE event and momentum frames.
+
+5
+00:00:41,000 --> 00:00:54,000
+The penalty arena keeps downtime playable with keeper tells, shot power, direction choices, animated saves, goals, and streaks.
+
+6
+00:00:54,000 --> 00:01:05,000
+Fans can create a watch room, invite friends, share a roster, and keep the experience social.
+
+7
+00:01:05,000 --> 00:01:17,000
+Standings, profiles, activity feeds, and AI-style pundit modes create a retention loop around every match swing.
+
+8
+00:01:17,000 --> 00:01:28,000
+Replay mode stores captured TxLINE frames so judges can inspect the product even when live match activity is quiet.
+
+9
+00:01:28,000 --> 00:01:41,000
+The setup view verifies TxLINE credentials, devnet activation details, backend readiness, and the builder activation path.
+
+10
+00:01:41,000 --> 00:01:53,000
+Under the hood: React, Vite, Express, Solana Web3.js, TxLINE snapshots, Vitest, Vercel, and Railway.
+
+11
+00:01:53,000 --> 00:02:04,000
+The commercial path includes premium rooms, creator-hosted matchrooms, sponsor-backed moments, and season competitions.
+
+12
+00:02:04,000 --> 00:02:20,000
+Momentum League is live now on Vercel with the backend running on Railway.
