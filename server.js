@@ -290,17 +290,35 @@ function pickFeaturedFixture(fixtures) {
     .map((fixture) => ({ fixture, startTime: getFixtureStartTime(fixture) }))
     .filter((entry) => entry.startTime);
 
-  const upcomingFixture = withStartTimes
-    .filter((entry) => entry.startTime >= now)
+  const todayFixture = withStartTimes
+    .filter((entry) => isToday(entry.startTime))
     .sort((left, right) => left.startTime - right.startTime)[0]?.fixture;
-  if (upcomingFixture) return upcomingFixture;
+  if (todayFixture) return todayFixture;
 
   const recentPastFixture = withStartTimes
     .filter((entry) => entry.startTime < now)
     .sort((left, right) => right.startTime - left.startTime)[0]?.fixture;
   if (recentPastFixture) return recentPastFixture;
 
+  const upcomingFixture = withStartTimes
+    .filter((entry) => entry.startTime >= now)
+    .sort((left, right) => left.startTime - right.startTime)[0]?.fixture;
+  if (upcomingFixture) return upcomingFixture;
+
   return scopedList[0];
+}
+
+function isToday(timestamp) {
+  const parsedTimestamp = parseTimestamp(timestamp);
+  if (!parsedTimestamp) return false;
+
+  const now = new Date();
+  const date = new Date(parsedTimestamp);
+  return (
+    date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate()
+  );
 }
 
 function getFixtureTimingStatus(startTime, phase) {
@@ -1104,10 +1122,20 @@ async function fetchTxlineMatch({ fixtureId: requestedFixtureId, status } = {}) 
   const fixturesPayload = await txlineRequest('/fixtures/snapshot');
   const participantNameMap = buildParticipantNameMap(fixturesPayload);
   let fixture = pickFixtureByRequest(fixturesPayload, { fixtureId: requestedFixtureId, status });
+  const isDefaultSelection = !requestedFixtureId && !status;
 
   if (!fixture && (status === 'past' || requestedFixtureId)) {
     const historicalFixtures = await buildHistoricalFixtureSummaries(new Set(), participantNameMap);
     fixture = historicalFixtures.find((entry) => !requestedFixtureId || String(entry.fixtureId) === String(requestedFixtureId)) || null;
+  }
+
+  if (fixture && isDefaultSelection) {
+    const fixtureStartTime = getFixtureStartTime(fixture);
+    const fixtureStatus = getFixtureTimingStatus(fixtureStartTime, getFixturePhase(fixture));
+    if (fixtureStatus === 'upcoming' && !isToday(fixtureStartTime)) {
+      const historicalFixtures = await buildHistoricalFixtureSummaries(new Set(), participantNameMap);
+      fixture = historicalFixtures[0] || fixture;
+    }
   }
 
   if (!fixture) {

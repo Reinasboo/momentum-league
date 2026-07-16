@@ -6,14 +6,15 @@ const isLocalHost = ['localhost', '127.0.0.1', ''].includes(window.location.host
 const API_BASE = import.meta.env.VITE_API_BASE_URL || (isLocalHost ? 'http://localhost:3001' : PRODUCTION_API_BASE);
 
 const initialMatch = {
-  home: 'Live home',
-  away: 'Live away',
+  home: 'No live fixture',
+  away: 'right now',
   minute: 0,
   score: '0 - 0',
-  momentum: { home: 50, away: 50, label: 'Waiting for TxLINE', drivers: [] },
-  lastEvent: 'Connect TxLINE access to load the live feed.',
+  momentum: { home: 50, away: 50, label: 'Waiting for an in-play fixture', drivers: [] },
+  lastEvent: 'Pick an upcoming or past fixture from the rail, or wait for TxLINE to mark a match live.',
   odds: 'Waiting for odds',
-  source: 'pending'
+  source: 'pending',
+  timingStatus: 'none'
 };
 
 const challengeOptions = [
@@ -26,29 +27,6 @@ const penaltyOptions = [
   { id: 'left', label: 'Left corner', x: 18, y: 30 },
   { id: 'center', label: 'Down the middle', x: 50, y: 42 },
   { id: 'right', label: 'Right corner', x: 82, y: 30 }
-];
-
-const productMapNodes = [
-  {
-    step: '01',
-    title: 'Solana sign-in',
-    copy: 'Wallet auth unlocks a persistent fan identity, room membership, and shareable history.'
-  },
-  {
-    step: '02',
-    title: 'TxLINE match engine',
-    copy: 'Live snapshots drive score, odds, and event context instead of a stale scoreboard.'
-  },
-  {
-    step: '03',
-    title: 'Prediction room',
-    copy: 'Friends react together, earn points, and climb a room leaderboard in real time.'
-  },
-  {
-    step: '04',
-    title: 'AI pundit recap',
-    copy: 'Every swing gets a short plain-English explanation fans can understand in seconds.'
-  }
 ];
 
 const criteriaCards = [
@@ -96,9 +74,9 @@ const appViews = [
 
 const viewDetails = {
   live: {
-    eyebrow: 'Live room',
+    eyebrow: 'Match room',
     title: 'Match command center',
-    copy: 'Follow the active TxLINE fixture, market signal, latest event, and room state from one focused matchday desk.'
+    copy: 'Follow an active TxLINE fixture when one is live, or inspect scheduled and final fixtures from the rail.'
   },
   games: {
     eyebrow: 'Fan games',
@@ -170,6 +148,7 @@ function getMatchStatusLabel(status) {
   if (status === 'live') return 'Live now';
   if (status === 'upcoming') return 'Upcoming fixture';
   if (status === 'past') return 'Final score';
+  if (status === 'none') return 'No live fixture';
   return 'Fixture status pending';
 }
 
@@ -235,7 +214,7 @@ function App() {
   const [apiStatus, setApiStatus] = useState(null);
   const [fixtureGroups, setFixtureGroups] = useState({ live: [], upcoming: [], past: [], unknown: [] });
   const [selectedFixtureId, setSelectedFixtureId] = useState('');
-  const [selectedFixtureStatus, setSelectedFixtureStatus] = useState('');
+  const [selectedFixtureStatus, setSelectedFixtureStatus] = useState('live');
   const [liveEvents, setLiveEvents] = useState([]);
   const [liveTimeline, setLiveTimeline] = useState([]);
   const [replayFrames, setReplayFrames] = useState([]);
@@ -776,7 +755,7 @@ function App() {
           <p className="view-copy">{activeViewDetails.copy}</p>
         </div>
         <div className="view-status">
-          <span className={txlineReady ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
+          <span className={txlineReady && matchIsLive ? 'status-chip status-chip-live' : 'status-chip'}>
             {txlineReady ? `TxLINE ${matchStatusLabel}` : 'TxLINE not active'}
           </span>
           <span className="status-chip">{match.source === 'txline' ? `${match.feedLabel || 'World Cup feed'} / Fixture ${match.fixtureId || 'pending'}` : 'No fixture loaded'}</span>
@@ -818,7 +797,7 @@ function App() {
       <section className="hero-card">
         <div className="hero-copy-block">
           <p className="eyebrow">World Cup matchroom</p>
-          <h1>Live football data, turned into a room fans actually play.</h1>
+          <h1>Football data, turned into a room fans actually play.</h1>
           <p className="hero-copy">
             Momentum League fuses Solana sign-in, TxLINE match context, quick predictions, a penalty break, and pundit-style recaps into one clean matchday workspace.
           </p>
@@ -833,8 +812,8 @@ function App() {
           </div>
 
           <div className="status-strip" aria-live="polite">
-            <span className={match.source === 'txline' ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
-              {match.source === 'txline' ? `TxLINE ${matchStatusLabel}` : 'TxLINE activation required'}
+            <span className={txlineReady && matchIsLive ? 'status-chip status-chip-live' : 'status-chip'}>
+              {txlineReady ? `TxLINE ${matchStatusLabel}` : 'TxLINE activation required'}
             </span>
             <span className="status-chip">{signedIn ? `Signed in / ${formatAddress(wallet)}` : 'Solana sign-in required'}</span>
             <span className="status-chip">{matchIsLive ? 'Live predictions open' : 'Live predictions closed'}</span>
@@ -869,56 +848,6 @@ function App() {
               </article>
             ))}
           </div>
-        </div>
-      </section>
-
-      <section className="panel map-panel" id="map">
-        <div className="panel-heading panel-heading-stack">
-          <div>
-            <p className="eyebrow">Product map</p>
-            <h2>One app, four linked loops</h2>
-          </div>
-          <p className="section-copy">
-            The product should feel like a live watch room that signs fans in, explains the match, lets them compete, and gives them a reason to come back tomorrow.
-          </p>
-        </div>
-
-        <div className="map-diagram" aria-label="Product map for Momentum League">
-          <article className="map-node map-node-left">
-            <span className="map-step">01</span>
-            <h3>{productMapNodes[0].title}</h3>
-            <p>{productMapNodes[0].copy}</p>
-          </article>
-
-          <article className="map-node map-node-top">
-            <span className="map-step">02</span>
-            <h3>{productMapNodes[1].title}</h3>
-            <p>{productMapNodes[1].copy}</p>
-          </article>
-
-          <div className="map-core">
-            <span className="map-core-tag">MatchRoom OS</span>
-            <h3>Turn live sports data into a social game loop.</h3>
-            <p>Fans sign in, join a room, react to the match, and share the result in a way that feels immediate and natural.</p>
-            <div className="map-core-list">
-              <span>Wallet identity</span>
-              <span>Live odds</span>
-              <span>Room leaderboard</span>
-              <span>Pundit recap</span>
-            </div>
-          </div>
-
-          <article className="map-node map-node-right">
-            <span className="map-step">03</span>
-            <h3>{productMapNodes[2].title}</h3>
-            <p>{productMapNodes[2].copy}</p>
-          </article>
-
-          <article className="map-node map-node-bottom">
-            <span className="map-step">04</span>
-            <h3>{productMapNodes[3].title}</h3>
-            <p>{productMapNodes[3].copy}</p>
-          </article>
         </div>
       </section>
 
