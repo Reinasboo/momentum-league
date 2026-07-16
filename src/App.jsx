@@ -166,6 +166,33 @@ function withTimeout(promise, message, timeoutMs = WALLET_STEP_TIMEOUT_MS) {
   return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timeoutId));
 }
 
+function getMatchStatusLabel(status) {
+  if (status === 'live') return 'Live now';
+  if (status === 'upcoming') return 'Upcoming fixture';
+  if (status === 'past') return 'Final score';
+  return 'Fixture status pending';
+}
+
+function getMatchStatusCopy(match) {
+  if (match.timingStatus === 'live') {
+    return `${match.home} vs ${match.away} is in play at ${match.minute}'.`;
+  }
+
+  if (match.timingStatus === 'upcoming') {
+    return `${match.home} vs ${match.away} has not kicked off yet. Scores stay at ${match.score} until TxLINE reports live updates.`;
+  }
+
+  if (match.timingStatus === 'past') {
+    return `${match.home} vs ${match.away} finished ${match.score}, sourced from TxLINE score updates.`;
+  }
+
+  return 'TxLINE fixture metadata is loading.';
+}
+
+function formatFixtureTime(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleString() : 'Schedule pending';
+}
+
 function App() {
   const [activeView, setActiveView] = useState('live');
   const [signedIn, setSignedIn] = useState(false);
@@ -291,7 +318,7 @@ function App() {
       setHiLoRound(matchData.hiLo || null);
       setReplayFrames(replayData.frames || matchData.replay || []);
       setActivityFeed((prev) => [
-        buildFeedItem('Match refreshed', `${matchData.home} vs ${matchData.away} at ${matchData.minute}' with ${matchData.score}.`, 'accent'),
+        buildFeedItem('Fixture refreshed', `${getMatchStatusLabel(matchData.timingStatus)}: ${matchData.home} vs ${matchData.away}, ${matchData.score}.`, 'accent'),
         ...prev
       ].slice(0, 5));
 
@@ -323,17 +350,20 @@ function App() {
   const leaderboard = useMemo(() => sortLeaderboard(players), [players]);
   const scoreParts = useMemo(() => String(match.score).split(' - '), [match.score]);
   const momentum = typeof match.momentum === 'object' ? match.momentum : { home: 50, away: 50, label: match.momentum, drivers: [] };
+  const matchIsLive = match.timingStatus === 'live';
+  const matchStatusLabel = getMatchStatusLabel(match.timingStatus);
+  const matchStatusCopy = getMatchStatusCopy(match);
   const liveSignals = useMemo(() => [
-    { label: 'Live minute', value: `${match.minute}'` },
+    { label: matchIsLive ? 'Live minute' : 'Match clock', value: matchIsLive ? `${match.minute}'` : matchStatusLabel },
     { label: 'Scoreline', value: match.score },
     { label: 'Score source', value: match.scoreSource || 'pending' },
     { label: 'Match read', value: momentum.label }
-  ], [match, momentum.label]);
+  ], [match, matchIsLive, matchStatusLabel, momentum.label]);
   const punditNotes = useMemo(() => [
     {
-      title: 'Momentum read',
+      title: matchIsLive ? 'Momentum read' : 'Fixture read',
       detail: match.source === 'txline'
-        ? `The live feed says ${match.home} vs ${match.away} is still live at ${match.minute}'.`
+        ? getMatchStatusCopy(match)
         : 'The live feed is still loading. TxLINE access must return before the room can score live events.'
     },
     {
@@ -346,7 +376,7 @@ function App() {
         ? 'You are signed in, so the next prediction can update the room leaderboard immediately.'
         : 'Sign in with Solana to unlock the room and make the match feel personal.'
     }
-  ], [match, signedIn]);
+  ], [match, matchIsLive, signedIn]);
 
   const activePunditVoice = useMemo(
     () => punditVoices.find((voice) => voice.id === punditVoiceId) || punditVoices[0],
@@ -362,8 +392,10 @@ function App() {
       return `The key signal is ${match.odds}. That is the quickest shorthand for the room to decide whether to attack or play safe.`;
     }
 
-    return `At ${match.minute}', the room should read ${match.home} vs ${match.away} as a live swing, not a finished story.`;
-  }, [match, punditVoiceId]);
+    return matchIsLive
+      ? `At ${match.minute}', the room should read ${match.home} vs ${match.away} as a live swing, not a finished story.`
+      : getMatchStatusCopy(match);
+  }, [match, matchIsLive, punditVoiceId]);
 
   const penaltyRate = useMemo(() => {
     if (!penaltyAttempts) return '0%';
@@ -463,6 +495,11 @@ function App() {
       return;
     }
 
+    if (!matchIsLive) {
+      setFeedback(`Predictions open only when TxLINE marks the fixture live. Current status: ${matchStatusLabel}.`);
+      return;
+    }
+
     const selectedChoice = challengeOptions.find((option) => option.id === choiceId);
     const optimisticPoints = scorePrediction(choiceId, 'goal', timeLeft);
 
@@ -502,6 +539,11 @@ function App() {
   const handleHiLo = async (choice) => {
     if (!signedIn) {
       setHiLoStatus('Sign in with Solana to play Hi-Lo.');
+      return;
+    }
+
+    if (!matchIsLive) {
+      setHiLoStatus(`Hi-Lo opens when the fixture is live. Current status: ${matchStatusLabel}.`);
       return;
     }
 
@@ -735,9 +777,9 @@ function App() {
         </div>
         <div className="view-status">
           <span className={txlineReady ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
-            {txlineReady ? `TxLINE ${match.timingStatus || 'active'}` : 'TxLINE not active'}
+            {txlineReady ? `TxLINE ${matchStatusLabel}` : 'TxLINE not active'}
           </span>
-          <span className="status-chip">{match.source === 'txline' ? `${match.feedLabel || 'World Cup feed'} / Fixture ${match.fixtureId || 'live'}` : 'No live fixture loaded'}</span>
+          <span className="status-chip">{match.source === 'txline' ? `${match.feedLabel || 'World Cup feed'} / Fixture ${match.fixtureId || 'pending'}` : 'No fixture loaded'}</span>
           <span className="status-chip">{signedIn ? `Wallet ${formatAddress(wallet)}` : 'Wallet required for play'}</span>
         </div>
       </section>
@@ -762,7 +804,8 @@ function App() {
                   }}
                 >
                   <span>{fixture.home} vs {fixture.away}</span>
-                  <small>{fixture.startTime ? new Date(fixture.startTime).toLocaleString() : fixture.feedLabel}</small>
+                  <small>{bucket.label} / {formatFixtureTime(fixture.startTime)}</small>
+                  {fixture.score && <small>{fixture.score}</small>}
                 </button>
               )) : (
                 <span className="fixture-empty">{bucket.id === 'live' ? 'No live fixture right now' : `No ${bucket.label.toLowerCase()} fixtures`}</span>
@@ -784,17 +827,17 @@ function App() {
             <button className="wallet-btn" onClick={handleSignIn} type="button">
               {getConnectionButtonLabel({ connected: signedIn, walletAddress: wallet, providerAvailable, connecting: signingIn })}
             </button>
-            <a className="ghost-btn" href="#map">
-              See the product map
-            </a>
+            <button className="ghost-btn" type="button" onClick={() => setActiveView('setup')}>
+              Check data setup
+            </button>
           </div>
 
           <div className="status-strip" aria-live="polite">
             <span className={match.source === 'txline' ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
-              {match.source === 'txline' ? 'TxLINE live input' : 'TxLINE activation required'}
+              {match.source === 'txline' ? `TxLINE ${matchStatusLabel}` : 'TxLINE activation required'}
             </span>
             <span className="status-chip">{signedIn ? `Signed in / ${formatAddress(wallet)}` : 'Solana sign-in required'}</span>
-            <span className="status-chip">{signedIn ? 'Penalty game unlocked' : 'Penalty game locked'}</span>
+            <span className="status-chip">{matchIsLive ? 'Live predictions open' : 'Live predictions closed'}</span>
             {proof && <span className="status-chip">Proof: {proof}</span>}
           </div>
         </div>
@@ -802,9 +845,9 @@ function App() {
         <div className="hero-visual">
           <div className="pitch-lens" aria-hidden="true" />
           <div className="hero-stat-card">
-            <span className="stat-label">Now live</span>
+            <span className="stat-label">{matchStatusLabel}</span>
             <h3>{match.home} vs {match.away}</h3>
-            <p>{match.minute}' / {match.score} / {momentum.label}</p>
+            <p>{matchIsLive ? `${match.minute}'` : formatFixtureTime(match.startTime)} / {match.score} / {momentum.label}</p>
           </div>
 
           <div className="hero-metric-grid">
@@ -883,11 +926,11 @@ function App() {
         <section className="panel match-panel" aria-busy={matchLoading}>
           <div className="panel-heading">
             <div>
-              <p className="eyebrow">Live Match</p>
+              <p className="eyebrow">{matchStatusLabel}</p>
               <h2>{match.home} vs {match.away}</h2>
             </div>
             <button className="pill pill-button" type="button" onClick={loadBackendData} disabled={matchLoading}>
-              {matchLoading ? 'Refreshing...' : `${match.minute}'`}
+              {matchLoading ? 'Refreshing...' : matchIsLive ? `${match.minute}'` : matchStatusLabel}
             </button>
           </div>
 
@@ -956,9 +999,9 @@ function App() {
                 <article className="info-card info-card-wide">
                   <p><strong>Latest event:</strong> {match.lastEvent}</p>
                   <p><strong>Competition feed:</strong> {match.feedLabel || 'World Cup feed pending'}{match.leagueId ? ` / League ${match.leagueId}` : ''}</p>
-                  <p><strong>Fixture timing:</strong> {match.timingStatus || 'unknown'}{match.startTime ? ` / ${new Date(match.startTime).toLocaleString()}` : ''}</p>
+                  <p><strong>Fixture timing:</strong> {matchStatusLabel}{match.startTime ? ` / ${formatFixtureTime(match.startTime)}` : ''}</p>
                   <p><strong>Score source:</strong> {match.scoreSource || 'pending'}{match.scoreUpdatedAt ? ` / ${new Date(match.scoreUpdatedAt).toLocaleString()}` : ''}</p>
-                  <p><strong>Data source:</strong> {match.source === 'txline' ? `TxLINE live input${match.endpoint ? ` / ${match.endpoint}` : ''}` : 'TxLINE live input required'}</p>
+                  <p><strong>Data source:</strong> {match.source === 'txline' ? `TxLINE fixture input${match.endpoint ? ` / ${match.endpoint}` : ''}` : 'TxLINE input required'}</p>
                 </article>
                 <article className="info-card">
                   <p><strong>Watch room:</strong> {roomName}</p>
@@ -970,7 +1013,7 @@ function App() {
                 <article className="live-intel-card">
                   <div className="feed-header">
                     <p className="eyebrow">Event cards</p>
-                    <span className="pill">{liveEvents.length} live</span>
+                    <span className="pill">{matchIsLive ? `${liveEvents.length} live` : matchStatusLabel}</span>
                   </div>
                   <div className="event-card-grid">
                     {liveEvents.length ? liveEvents.map((event) => (
@@ -982,7 +1025,7 @@ function App() {
                     )) : (
                       <div className="empty-card">
                         <strong>No event frame yet</strong>
-                        <p>TxLINE must return the active fixture before event cards render.</p>
+                        <p>{matchIsLive ? 'TxLINE must return an active fixture before event cards render.' : matchStatusCopy}</p>
                       </div>
                     )}
                   </div>
@@ -991,7 +1034,7 @@ function App() {
                 <article className="live-intel-card">
                   <div className="feed-header">
                     <p className="eyebrow">Timeline</p>
-                    <span className="pill">{match.lastUpdatedAt ? 'live' : 'pending'}</span>
+                    <span className="pill">{match.lastUpdatedAt ? matchStatusLabel : 'pending'}</span>
                   </div>
                   <div className="timeline-list">
                     {liveTimeline.length ? liveTimeline.map((item) => (
@@ -1005,7 +1048,7 @@ function App() {
                     )) : (
                       <div className="empty-card">
                         <strong>No timeline yet</strong>
-                        <p>The first live snapshot will create the match timeline.</p>
+                        <p>{matchIsLive ? 'The first live snapshot will create the match timeline.' : matchStatusCopy}</p>
                       </div>
                     )}
                   </div>
@@ -1044,7 +1087,7 @@ function App() {
                 type="button"
                 className={hiLoChoice === choice ? 'penalty-choice penalty-choice-active' : 'penalty-choice'}
                 onClick={() => handleHiLo(choice)}
-                disabled={!signedIn || !hiLoRound || Boolean(matchError)}
+                disabled={!signedIn || !matchIsLive || !hiLoRound || Boolean(matchError)}
               >
                 {choice}
               </button>
@@ -1064,11 +1107,12 @@ function App() {
           </div>
 
           {!signedIn && <p className="room-status">Sign in with Solana to unlock prediction challenges.</p>}
-          {matchError && <p className="room-status">Live predictions unlock after TxLINE returns an active fixture.</p>}
+          {!matchIsLive && <p className="room-status">Predictions open when TxLINE reports an in-play fixture. Current selection: {matchStatusLabel.toLowerCase()}.</p>}
+          {matchError && <p className="room-status">Fixture data must load before predictions can settle.</p>}
 
           <div className="options-grid">
             {challengeOptions.map((option) => (
-              <button key={option.id} className="choice-btn" onClick={() => handlePredict(option.id)} type="button" disabled={!signedIn || Boolean(matchError)}>
+              <button key={option.id} className="choice-btn" onClick={() => handlePredict(option.id)} type="button" disabled={!signedIn || !matchIsLive || Boolean(matchError)}>
                 <span>
                   {option.label}
                   <small>{option.detail}</small>

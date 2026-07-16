@@ -705,6 +705,48 @@ function normalizeEventType(label) {
 }
 
 function buildEventCards({ match, odds }) {
+  if (match.timingStatus === 'upcoming') {
+    return [
+      {
+        id: `schedule-${match.fixtureId}`,
+        type: 'schedule',
+        title: 'Kickoff scheduled',
+        detail: `${match.home} vs ${match.away} starts ${match.startTime ? new Date(match.startTime).toISOString() : 'when TxLINE confirms the schedule'}.`,
+        minute: 0,
+        weight: 'medium'
+      },
+      {
+        id: `market-${match.fixtureId}`,
+        type: 'market',
+        title: odds === 'No odds snapshot' ? 'Market pending' : 'Pre-match market snapshot',
+        detail: odds,
+        minute: 0,
+        weight: odds === 'No odds snapshot' ? 'low' : 'medium'
+      }
+    ];
+  }
+
+  if (match.timingStatus === 'past') {
+    return [
+      {
+        id: `result-${match.fixtureId}`,
+        type: 'result',
+        title: 'Final score confirmed',
+        detail: `${match.home} ${match.score} ${match.away}`,
+        minute: match.minute,
+        weight: 'high'
+      },
+      {
+        id: `score-source-${match.fixtureId}`,
+        type: 'score',
+        title: match.scoreSource || 'Score source',
+        detail: match.scoreUpdatedAt ? `Updated ${match.scoreUpdatedAt}` : 'Historical TxLINE score update',
+        minute: match.minute,
+        weight: 'medium'
+      }
+    ];
+  }
+
   const cards = [
     {
       id: `score-${match.fixtureId}`,
@@ -781,7 +823,7 @@ function buildTimeline(events) {
 
 async function fetchLiveProduct(options = {}) {
   const match = await fetchTxlineMatch(options);
-  const hiLo = buildHiLoRound(match);
+  const hiLo = match.timingStatus === 'live' ? buildHiLoRound(match) : null;
   const events = buildEventCards({ match, odds: match.odds });
   const timeline = buildTimeline(events);
 
@@ -999,10 +1041,13 @@ function summarizeFixtures(fixturesPayload) {
       const startTime = getFixtureStartTime(fixture);
       const phase = getFixturePhase(fixture);
       const { home, away } = getFixtureTeams(fixture);
+      const scoreData = getScoreDataFromFixture(fixture);
       return {
         fixtureId,
         home,
         away,
+        score: scoreData?.score,
+        scoreSource: scoreData?.scoreSource,
         leagueId: getFixtureLeagueId(fixture),
         feedLabel: getFixtureFeedLabel(fixture),
         phase,
