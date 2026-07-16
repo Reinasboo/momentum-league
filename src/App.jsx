@@ -204,6 +204,9 @@ function App() {
   const [builderError, setBuilderError] = useState('');
   const [builderLoading, setBuilderLoading] = useState(false);
   const [apiStatus, setApiStatus] = useState(null);
+  const [fixtureGroups, setFixtureGroups] = useState({ live: [], upcoming: [], past: [], unknown: [] });
+  const [selectedFixtureId, setSelectedFixtureId] = useState('');
+  const [selectedFixtureStatus, setSelectedFixtureStatus] = useState('');
   const [liveEvents, setLiveEvents] = useState([]);
   const [liveTimeline, setLiveTimeline] = useState([]);
   const [replayFrames, setReplayFrames] = useState([]);
@@ -240,25 +243,38 @@ function App() {
     detectProvider();
   }, []);
 
-  const loadBackendData = async () => {
+  const loadBackendData = async (override = {}) => {
     setMatchLoading(true);
     setMatchError('');
 
     try {
-      const [healthRes, matchRes, roomsRes, replayRes] = await Promise.all([
+      const fixtureId = override.fixtureId ?? selectedFixtureId;
+      const fixtureStatus = override.status ?? selectedFixtureStatus;
+      const params = new URLSearchParams();
+      if (fixtureId) params.set('fixtureId', fixtureId);
+      if (!fixtureId && fixtureStatus) params.set('status', fixtureStatus);
+      const matchUrl = `${API_BASE}/api/live${params.toString() ? `?${params}` : ''}`;
+
+      const [healthRes, matchRes, roomsRes, replayRes, fixturesRes] = await Promise.all([
         fetch(`${API_BASE}/api/health`),
-        fetch(`${API_BASE}/api/live`),
+        fetch(matchUrl),
         fetch(`${API_BASE}/api/rooms`),
-        fetch(`${API_BASE}/api/live/replay`)
+        fetch(`${API_BASE}/api/live/replay`),
+        fetch(`${API_BASE}/api/fixtures`)
       ]);
 
       const healthData = await healthRes.json().catch(() => ({}));
       const matchData = await matchRes.json().catch(() => ({}));
       const roomsData = await roomsRes.json().catch(() => ({}));
       const replayData = await replayRes.json().catch(() => ({}));
+      const fixturesData = await fixturesRes.json().catch(() => ({}));
 
       if (healthRes.ok) {
         setApiStatus(healthData.txline || null);
+      }
+
+      if (fixturesRes.ok) {
+        setFixtureGroups(fixturesData.groups || { live: [], upcoming: [], past: [], unknown: [] });
       }
 
       if (!matchRes.ok) {
@@ -266,6 +282,8 @@ function App() {
       }
 
       setMatch(matchData);
+      setSelectedFixtureId(String(matchData.fixtureId || fixtureId || ''));
+      setSelectedFixtureStatus(matchData.timingStatus || fixtureStatus || '');
       setLiveEvents(matchData.events || []);
       setLiveTimeline(matchData.timeline || []);
       setHiLoRound(matchData.hiLo || null);
@@ -298,7 +316,7 @@ function App() {
     }, 15000);
 
     return () => window.clearInterval(refreshInterval);
-  }, []);
+  }, [selectedFixtureId, selectedFixtureStatus]);
 
   const leaderboard = useMemo(() => sortLeaderboard(players), [players]);
   const scoreParts = useMemo(() => String(match.score).split(' - '), [match.score]);
@@ -306,7 +324,7 @@ function App() {
   const liveSignals = useMemo(() => [
     { label: 'Live minute', value: `${match.minute}'` },
     { label: 'Scoreline', value: match.score },
-    { label: 'Market odds', value: match.odds },
+    { label: 'Score source', value: match.scoreSource || 'pending' },
     { label: 'Match read', value: momentum.label }
   ], [match, momentum.label]);
   const punditNotes = useMemo(() => [
@@ -672,7 +690,12 @@ function App() {
 
   const roomRoster = leaderboard.slice(0, 4);
   const activeViewDetails = viewDetails[activeView] || viewDetails.live;
-  const txlineReady = Boolean(apiStatus?.hasGuestJwt && apiStatus?.hasApiToken && !apiStatus?.demoMode);
+  const txlineReady = Boolean((apiStatus?.active || (apiStatus?.hasGuestJwt && apiStatus?.hasApiToken)) && !apiStatus?.demoMode);
+  const fixtureBuckets = useMemo(() => [
+    { id: 'live', label: 'Live', fixtures: fixtureGroups.live || [] },
+    { id: 'upcoming', label: 'Upcoming', fixtures: fixtureGroups.upcoming || [] },
+    { id: 'past', label: 'Past', fixtures: fixtureGroups.past || [] }
+  ], [fixtureGroups]);
   const currentPlayer = leaderboard.find((player) => player.name === 'You' || player.wallet === wallet);
   const currentRank = currentPlayer ? leaderboard.findIndex((player) => player.id === currentPlayer.id) + 1 : null;
   const currentAccuracy = currentPlayer?.predictions ? `${Math.round((currentPlayer.correct / currentPlayer.predictions) * 100)}%` : '0%';
@@ -709,12 +732,42 @@ function App() {
           <p className="view-copy">{activeViewDetails.copy}</p>
         </div>
         <div className="view-status">
-          <span className={txlineReady && match.timingStatus !== 'past' ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
+          <span className={txlineReady ? 'status-chip status-chip-live' : 'status-chip status-chip-demo'}>
             {txlineReady ? `TxLINE ${match.timingStatus || 'active'}` : 'TxLINE not active'}
           </span>
           <span className="status-chip">{match.source === 'txline' ? `${match.feedLabel || 'World Cup feed'} / Fixture ${match.fixtureId || 'live'}` : 'No live fixture loaded'}</span>
           <span className="status-chip">{signedIn ? `Wallet ${formatAddress(wallet)}` : 'Wallet required for play'}</span>
         </div>
+      </section>
+
+      <section className="fixture-rail" aria-label="TxLINE fixture selector">
+        {fixtureBuckets.map((bucket) => (
+          <div key={bucket.id} className="fixture-bucket">
+            <div className="fixture-bucket-header">
+              <span>{bucket.label}</span>
+              <strong>{bucket.fixtures.length}</strong>
+            </div>
+            <div className="fixture-chip-row">
+              {bucket.fixtures.length ? bucket.fixtures.slice(0, 4).map((fixture) => (
+                <button
+                  key={`${bucket.id}-${fixture.fixtureId}`}
+                  type="button"
+                  className={String(fixture.fixtureId) === String(selectedFixtureId) ? 'fixture-chip fixture-chip-active' : 'fixture-chip'}
+                  onClick={() => {
+                    setSelectedFixtureId(String(fixture.fixtureId));
+                    setSelectedFixtureStatus(bucket.id);
+                    void loadBackendData({ fixtureId: fixture.fixtureId, status: bucket.id });
+                  }}
+                >
+                  <span>{fixture.home} vs {fixture.away}</span>
+                  <small>{fixture.startTime ? new Date(fixture.startTime).toLocaleString() : fixture.feedLabel}</small>
+                </button>
+              )) : (
+                <span className="fixture-empty">{bucket.id === 'live' ? 'No live fixture right now' : `No ${bucket.label.toLowerCase()} fixtures`}</span>
+              )}
+            </div>
+          </div>
+        ))}
       </section>
 
       <section className="hero-card">
@@ -900,8 +953,9 @@ function App() {
               <div className="info-grid">
                 <article className="info-card info-card-wide">
                   <p><strong>Latest event:</strong> {match.lastEvent}</p>
-              <p><strong>Competition feed:</strong> {match.feedLabel || 'World Cup feed pending'}{match.leagueId ? ` / League ${match.leagueId}` : ''}</p>
-              <p><strong>Fixture timing:</strong> {match.timingStatus || 'unknown'}{match.startTime ? ` / ${new Date(match.startTime).toLocaleString()}` : ''}</p>
+                  <p><strong>Competition feed:</strong> {match.feedLabel || 'World Cup feed pending'}{match.leagueId ? ` / League ${match.leagueId}` : ''}</p>
+                  <p><strong>Fixture timing:</strong> {match.timingStatus || 'unknown'}{match.startTime ? ` / ${new Date(match.startTime).toLocaleString()}` : ''}</p>
+                  <p><strong>Score source:</strong> {match.scoreSource || 'pending'}{match.scoreUpdatedAt ? ` / ${new Date(match.scoreUpdatedAt).toLocaleString()}` : ''}</p>
                   <p><strong>Data source:</strong> {match.source === 'txline' ? `TxLINE live input${match.endpoint ? ` / ${match.endpoint}` : ''}` : 'TxLINE live input required'}</p>
                 </article>
                 <article className="info-card">
