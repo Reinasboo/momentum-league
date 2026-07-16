@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatAddress, getConnectionButtonLabel, scorePrediction, sortLeaderboard } from './utils/gameLogic';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001';
+const PRODUCTION_API_BASE = 'https://momentum-league-api-production.up.railway.app';
+const isLocalHost = ['localhost', '127.0.0.1', ''].includes(window.location.hostname);
+const API_BASE = import.meta.env.VITE_API_BASE_URL || (isLocalHost ? 'http://localhost:3001' : PRODUCTION_API_BASE);
 
 const initialMatch = {
   home: 'Live home',
