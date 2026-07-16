@@ -1139,6 +1139,9 @@ async function fetchTxlineMatch({ fixtureId: requestedFixtureId, status } = {}) 
   }
 
   if (!fixture) {
+    if (status === 'live') {
+      throw new Error('No live fixture right now. Use the Upcoming or Past fixtures rail for scheduled and final matches.');
+    }
     throw new Error('TxLINE fixtures snapshot returned no fixtures');
   }
 
