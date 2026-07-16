@@ -51,6 +51,17 @@ const TXLINE_WORLD_CUP_LEAGUE_IDS = (process.env.TXLINE_WORLD_CUP_LEAGUE_IDS || 
   .split(',')
   .map((entry) => Number.parseInt(entry.trim(), 10))
   .filter(Number.isFinite);
+const TXLINE_KNOWN_PARTICIPANTS = new Map(Object.entries({
+  1144: 'India',
+  1215: 'Myanmar',
+  1378: 'Vietnam',
+  1489: 'Argentina',
+  1519: 'Australia',
+  1634: 'Brazil',
+  1888: 'England',
+  1999: 'France',
+  3021: 'Spain'
+}));
 const TXLINE_SCORE_HISTORY_INTERVALS = (process.env.TXLINE_SCORE_HISTORY_INTERVALS || '60,30,15,5')
   .split(',')
   .map((entry) => Number.parseInt(entry.trim(), 10))
@@ -144,9 +155,79 @@ function getFixtureId(fixture) {
   return firstDefinedValue(fixture, ['FixtureId', 'fixtureId', 'id', 'fixture_id']);
 }
 
+function getParticipantId(fixture, side) {
+  return firstDefinedValue(fixture, [
+    `Participant${side}Id`,
+    `participant${side}Id`,
+    `participant_${side}_id`,
+    side === 1 ? 'homeTeamId' : 'awayTeamId',
+    side === 1 ? 'homeId' : 'awayId'
+  ]);
+}
+
+function looksLikeParticipantPlaceholder(value) {
+  return /^participant\s+\d+$/i.test(String(value || '').trim());
+}
+
+function buildParticipantNameMap(fixturesPayload) {
+  const participantNames = new Map(TXLINE_KNOWN_PARTICIPANTS);
+
+  for (const fixture of getFixtureList(fixturesPayload)) {
+    for (const side of [1, 2]) {
+      const id = getParticipantId(fixture, side);
+      const name = firstDefinedValue(fixture, [
+        `Participant${side}`,
+        `participant${side}`,
+        side === 1 ? 'homeTeam' : 'awayTeam',
+        side === 1 ? 'home' : 'away'
+      ]);
+
+      if (id && name && !looksLikeParticipantPlaceholder(name)) {
+        participantNames.set(String(id), String(name));
+      }
+    }
+  }
+
+  return participantNames;
+}
+
+function resolveParticipantName(source, side, participantNameMap = new Map(), fallback = 'World Cup country') {
+  const explicitName = firstDefinedValue(source, [
+    `Participant${side}`,
+    `participant${side}`,
+    side === 1 ? 'homeTeam' : 'awayTeam',
+    side === 1 ? 'home' : 'away'
+  ]);
+
+  if (explicitName && !looksLikeParticipantPlaceholder(explicitName)) {
+    return String(explicitName);
+  }
+
+  const id = getParticipantId(source, side);
+  if (id) {
+    return participantNameMap.get(String(id)) || TXLINE_KNOWN_PARTICIPANTS.get(String(id)) || fallback;
+  }
+
+  return fallback;
+}
+
+function hasResolvedParticipantName(source, side, participantNameMap = new Map()) {
+  const explicitName = firstDefinedValue(source, [
+    `Participant${side}`,
+    `participant${side}`,
+    side === 1 ? 'homeTeam' : 'awayTeam',
+    side === 1 ? 'home' : 'away'
+  ]);
+
+  if (explicitName && !looksLikeParticipantPlaceholder(explicitName)) return true;
+
+  const id = getParticipantId(source, side);
+  return Boolean(id && (participantNameMap.has(String(id)) || TXLINE_KNOWN_PARTICIPANTS.has(String(id))));
+}
+
 function getFixtureTeams(fixture) {
-  const participant1 = firstDefinedValue(fixture, ['Participant1', 'participant1', 'homeTeam', 'home']);
-  const participant2 = firstDefinedValue(fixture, ['Participant2', 'participant2', 'awayTeam', 'away']);
+  const participant1 = resolveParticipantName(fixture, 1, TXLINE_KNOWN_PARTICIPANTS, 'Home');
+  const participant2 = resolveParticipantName(fixture, 2, TXLINE_KNOWN_PARTICIPANTS, 'Away');
   const participant1IsHome = firstDefinedValue(fixture, ['Participant1IsHome', 'participant1IsHome'], true);
 
   return {
@@ -424,9 +505,26 @@ async function fetchRecentHistoricalScoreUpdates() {
   return updates;
 }
 
-async function buildHistoricalFixtureSummaries(existingFixtureIds = new Set()) {
+function hydrateHistoricalFixtureNames(fixtures, participantNameMap = new Map()) {
+  return fixtures.map((fixture) => {
+    const participant1 = resolveParticipantName(fixture, 1, participantNameMap);
+    const participant2 = resolveParticipantName(fixture, 2, participantNameMap);
+    const participant1IsHome = firstDefinedValue(fixture, ['Participant1IsHome', 'participant1IsHome'], true);
+
+    return {
+      ...fixture,
+      Participant1: participant1,
+      Participant2: participant2,
+      home: participant1IsHome ? participant1 : participant2,
+      away: participant1IsHome ? participant2 : participant1
+    };
+  });
+}
+
+async function buildHistoricalFixtureSummaries(existingFixtureIds = new Set(), participantNameMap = new Map()) {
   if (historicalFixtureCache && Date.now() - historicalFixtureCache.cachedAt < 120_000) {
-    return historicalFixtureCache.fixtures.filter((fixture) => !existingFixtureIds.has(String(fixture.fixtureId)));
+    return hydrateHistoricalFixtureNames(historicalFixtureCache.fixtures, participantNameMap)
+      .filter((fixture) => !existingFixtureIds.has(String(fixture.fixtureId)));
   }
 
   const updates = await fetchRecentHistoricalScoreUpdates();
@@ -435,6 +533,7 @@ async function buildHistoricalFixtureSummaries(existingFixtureIds = new Set()) {
   for (const update of updates) {
     const fixtureId = getFixtureId(update);
     if (!fixtureId || existingFixtureIds.has(String(fixtureId))) continue;
+    if (!hasResolvedParticipantName(update, 1, participantNameMap) || !hasResolvedParticipantName(update, 2, participantNameMap)) continue;
 
     const score = scoreCandidateFromEntry(update);
     if (!score) continue;
@@ -445,27 +544,39 @@ async function buildHistoricalFixtureSummaries(existingFixtureIds = new Set()) {
     }
   }
 
-  const fixtures = [...byFixture.entries()].map(([fixtureId, { update, score }]) => ({
-    fixtureId,
-    home: firstDefinedValue(update, ['Participant1', 'participant1', 'homeTeam', 'home'], `Participant ${firstDefinedValue(update, ['Participant1Id', 'participant1Id'], '1')}`),
-    away: firstDefinedValue(update, ['Participant2', 'participant2', 'awayTeam', 'away'], `Participant ${firstDefinedValue(update, ['Participant2Id', 'participant2Id'], '2')}`),
-    Participant1Score: score.homeScore,
-    Participant2Score: score.awayScore,
-    Minute: score.minute,
-    Description: score.lastEvent,
-    leagueId: getFixtureLeagueId(update),
-    LeagueId: getFixtureLeagueId(update),
-    feedLabel: getFixtureFeedLabel(update),
-    phase: getFixturePhase(update) || firstDefinedValue(update, ['GameState', 'gameState'], 'historical'),
-    startTime: getFixtureStartTime(update),
-    StartTime: getFixtureStartTime(update),
-    timingStatus: 'past',
-    score: `${score.homeScore} - ${score.awayScore}`,
-    scoreSource: 'historical-score-updates'
-  })).sort((left, right) => (right.startTime || 0) - (left.startTime || 0));
+  const fixtures = [...byFixture.entries()].map(([fixtureId, { update, score }]) => {
+    const participant1 = resolveParticipantName(update, 1, participantNameMap);
+    const participant2 = resolveParticipantName(update, 2, participantNameMap);
+    const participant1IsHome = firstDefinedValue(update, ['Participant1IsHome', 'participant1IsHome'], true);
+
+    return {
+      fixtureId,
+      Participant1Id: getParticipantId(update, 1),
+      Participant2Id: getParticipantId(update, 2),
+      Participant1: participant1,
+      Participant2: participant2,
+      Participant1IsHome: participant1IsHome,
+      home: participant1IsHome ? participant1 : participant2,
+      away: participant1IsHome ? participant2 : participant1,
+      Participant1Score: score.homeScore,
+      Participant2Score: score.awayScore,
+      Minute: score.minute,
+      Description: score.lastEvent,
+      leagueId: getFixtureLeagueId(update),
+      LeagueId: getFixtureLeagueId(update),
+      feedLabel: getFixtureFeedLabel(update),
+      phase: getFixturePhase(update) || firstDefinedValue(update, ['GameState', 'gameState'], 'historical'),
+      startTime: getFixtureStartTime(update),
+      StartTime: getFixtureStartTime(update),
+      timingStatus: 'past',
+      score: `${score.homeScore} - ${score.awayScore}`,
+      scoreSource: 'historical-score-updates'
+    };
+  }).sort((left, right) => (right.startTime || 0) - (left.startTime || 0));
 
   historicalFixtureCache = { cachedAt: Date.now(), fixtures };
-  return fixtures.filter((fixture) => !existingFixtureIds.has(String(fixture.fixtureId)));
+  return hydrateHistoricalFixtureNames(fixtures, participantNameMap)
+    .filter((fixture) => !existingFixtureIds.has(String(fixture.fixtureId)));
 }
 
 async function resolveScoreData({ fixture, fixtureId, startTime, timingStatus }) {
@@ -825,6 +936,28 @@ async function getGuestJwt() {
   return cachedGuestJwt;
 }
 
+function parseTxlineResponseBody(body, contentType = '') {
+  const trimmed = String(body || '').trim();
+  if (!trimmed) return null;
+
+  if (contentType.includes('text/event-stream') || trimmed.startsWith('data:')) {
+    const events = [];
+    for (const line of trimmed.split(/\r?\n/)) {
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === '[DONE]') continue;
+      try {
+        events.push(JSON.parse(data));
+      } catch {
+        events.push({ data });
+      }
+    }
+    return events;
+  }
+
+  return JSON.parse(trimmed);
+}
+
 async function txlineRequest(path, { query = {}, method = 'GET' } = {}) {
   if (!process.env.TXLINE_API_TOKEN && !cachedGuestJwt) {
     throw new Error('TxLINE API token is not active yet. Fund the activation wallet, run npm run txline:devnet:activate, and restart the backend.');
@@ -854,7 +987,8 @@ async function txlineRequest(path, { query = {}, method = 'GET' } = {}) {
     throw new Error(`TxLINE ${path} failed with ${response.status}${body ? `: ${body.slice(0, 240)}` : ''}`);
   }
 
-  return response.json();
+  const body = await response.text();
+  return parseTxlineResponseBody(body, response.headers.get('content-type') || '');
 }
 
 function summarizeFixtures(fixturesPayload) {
@@ -923,10 +1057,11 @@ function pickFixtureByRequest(fixturesPayload, { fixtureId, status } = {}) {
 
 async function fetchTxlineMatch({ fixtureId: requestedFixtureId, status } = {}) {
   const fixturesPayload = await txlineRequest('/fixtures/snapshot');
+  const participantNameMap = buildParticipantNameMap(fixturesPayload);
   let fixture = pickFixtureByRequest(fixturesPayload, { fixtureId: requestedFixtureId, status });
 
   if (!fixture && (status === 'past' || requestedFixtureId)) {
-    const historicalFixtures = await buildHistoricalFixtureSummaries();
+    const historicalFixtures = await buildHistoricalFixtureSummaries(new Set(), participantNameMap);
     fixture = historicalFixtures.find((entry) => !requestedFixtureId || String(entry.fixtureId) === String(requestedFixtureId)) || null;
   }
 
@@ -998,10 +1133,11 @@ app.get('/api/health', (_req, res) => res.json({
 app.get('/api/fixtures', async (_req, res) => {
   try {
     const fixturesPayload = await txlineRequest('/fixtures/snapshot');
+    const participantNameMap = buildParticipantNameMap(fixturesPayload);
     const groups = summarizeFixtures(fixturesPayload);
     if (!groups.past.length) {
       const existingIds = new Set([...groups.live, ...groups.upcoming, ...groups.unknown].map((fixture) => String(fixture.fixtureId)));
-      groups.past = await buildHistoricalFixtureSummaries(existingIds);
+      groups.past = await buildHistoricalFixtureSummaries(existingIds, participantNameMap);
     }
     return res.json({
       source: 'txline',
